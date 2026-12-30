@@ -36,6 +36,8 @@ import java.util.HashMap;
  * Util for generating and drawing scrambles
  */
 public class ScrambleGenerator {
+    private static final String TAG = ScrambleGenerator.class.getSimpleName();
+
     private Puzzle puzzle;
     private String puzzleType;
 
@@ -118,6 +120,44 @@ public class ScrambleGenerator {
 
     public void setPuzzle(Puzzle puzzle) {
         this.puzzle = puzzle;
+    }
+
+    /**
+     * Generates a scramble. It may take some time, so it should be called from a background thread.
+     *
+     * @param mbldNum the number of cubes, only used for MBLD
+     */
+    public String generateScramble(int mbldNum) {
+        if (puzzleType.equals(PuzzleUtils.TYPE_OTHER))
+            return " ";
+
+        try {
+            // MBLD : generate scramble multi times
+            if (puzzleType.equals(PuzzleUtils.TYPE_333MBLD)) {
+                int i;
+                String scramble = "";
+                for (i = 0; i < mbldNum; i++) {
+                    if (i != 0) scramble = scramble + "\n";
+                    scramble = scramble + (i+1) + ") " + puzzle.generateScramble();
+                }
+
+                return scramble;
+            }
+
+            String scramble = puzzle.generateScramble();
+
+            // Clock : remove pin moves at the end of scramble to comply with 2024 regulation
+            //         without updating tnoodle-lib
+            if (puzzleType.equals(PuzzleUtils.TYPE_CLOCK)) {
+                scramble = scramble.replaceAll("(UR|UL|DR|DL| )+$", "");
+            }
+            return scramble;
+        } catch (Exception e) {
+            Log.e(TAG, "Invalid puzzle for generator");
+        } catch (java.lang.VerifyError e) {
+            Log.e(TAG, "java.lang.VerifyError");
+        }
+        return "An error has occurred";
     }
 
     private String getColorHex(SharedPreferences sp, int id, String colorSchemeName) {

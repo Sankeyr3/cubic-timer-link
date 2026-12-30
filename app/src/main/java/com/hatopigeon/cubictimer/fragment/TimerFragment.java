@@ -72,6 +72,8 @@ import com.hatopigeon.cubictimer.fragment.dialog.BottomSheetDetailDialog;
 import com.hatopigeon.cubictimer.fragment.dialog.CommentDialog;
 import com.hatopigeon.cubictimer.items.Solve;
 import com.hatopigeon.cubictimer.layout.ChronometerMilli;
+import com.hatopigeon.cubictimer.link.ScrambleLink;
+import com.hatopigeon.cubictimer.link.ScrambleSession;
 import com.hatopigeon.cubictimer.puzzle.TrainerScrambler;
 import com.hatopigeon.cubictimer.solver.RubiksCubeOptimalCross;
 import com.hatopigeon.cubictimer.solver.RubiksCubeOptimalXCross;
@@ -137,6 +139,7 @@ import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_BLUETOOTH_CONNECTE
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_BLUETOOTH_DISCONNECTED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_COMMENT_ADDED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_GENERATE_SCRAMBLE;
+import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_LINK_CHANGED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_SCRAMBLE_GENERATING;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_SCRAMBLE_MODIFIED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_SCROLLED_PAGE;
@@ -249,6 +252,16 @@ public class TimerFragment extends BaseFragment
     private ScrambleGenerator generator;
 
     private GenerateScrambleSequence scrambleGeneratorAsync;
+
+    // Shared scrambles with another device (see ScrambleLink)
+    // Round of the scramble that is being shown, 0 if it isn't a shared one
+    private int linkRound = 0;
+    // True if the scramble of that round has already been solved here
+    private boolean linkSolved = false;
+    // True while waiting for the scramble of the other device
+    private boolean linkWaiting = false;
+    // The scramble must not change while the user is touching the timer to start it
+    private boolean isTouching = false;
     private GetOptimalCross optimalCrossAsync;
 
     private int currentPenalty = NO_PENALTY;
@@ -331,6 +344,8 @@ public class TimerFragment extends BaseFragment
     TextView lapTimeText;
     @BindView(R.id.scramble_box)
     CardView scrambleBox;
+    @BindView(R.id.link_status)
+    TextView linkStatus;
     @BindView(R.id.scramble_text)
     AppCompatTextView scrambleText;
     @BindView(R.id.scramble_img)
@@ -492,7 +507,16 @@ public class TimerFragment extends BaseFragment
                     break;
 
                 case ACTION_GENERATE_SCRAMBLE:
-                    generateNewScramble();
+                    if (isLinked()) {
+                        // A time has been added manually with the current scramble
+                        markLinkSolved();
+                    } else {
+                        generateNewScramble();
+                    }
+                    break;
+
+                case ACTION_LINK_CHANGED:
+                    updateLink();
                     break;
 
                 case ACTION_BLUETOOTH_CONNECT:
@@ -502,8 +526,7 @@ public class TimerFragment extends BaseFragment
 
                 case ACTION_SET_SCRAMBLE:
                     Solve solve = TTIntent.getSolve(intent);
-                    scrambleGeneratorAsync.cancel(true);
-                    setScramble(solve.getScramble());
+                    setUserScramble(solve.getScramble());
                     break;
             }
         }
@@ -557,8 +580,7 @@ public class TimerFragment extends BaseFragment
                             .build());
                     break;
                 case R.id.qa_retry:
-                    scrambleGeneratorAsync.cancel(true);
-                    setScramble(currentScramble);
+                    setUserScramble(currentScramble);
                     retryButton.setImageDrawable(getResources().getDrawable(R.drawable.ic_baseline_replay_circle_filled_24));
                     break;
                 case R.id.qa_dnf:
@@ -604,6 +626,10 @@ public class TimerFragment extends BaseFragment
                     broadcast(CATEGORY_TIME_DATA_CHANGES, ACTION_TIMES_MODIFIED);
                     break;
                 case R.id.scramble_button_reset:
+                    if (isLinked()) {
+                        ScrambleLink.get().requestNew();
+                        break;
+                    }
                     broadcast(CATEGORY_UI_INTERACTIONS, ACTION_GENERATE_SCRAMBLE);
                     break;
                 case R.id.scramble_button_edit:
@@ -611,7 +637,7 @@ public class TimerFragment extends BaseFragment
                         CommentDialog commentDialog = CommentDialog.newInstance(
                                 CommentDialog.COMMENT_DIALOG_TYPE_SCRAMBLE, currentPuzzle, "");
                         commentDialog.setCallback((str) -> {
-                            setScramble(str.toString());
+                            setUserScramble(str.toString());
                             hideButtons(true, true);
                         });
                         FragmentManager manager = getFragmentManager();
@@ -1043,6 +1069,12 @@ public class TimerFragment extends BaseFragment
         startTimerLayout.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View view, MotionEvent motionEvent) {
+                if (isTouching && (motionEvent.getAction() == MotionEvent.ACTION_UP
+                        || motionEvent.getAction() == MotionEvent.ACTION_CANCEL)) {
+                    isTouching = false;
+                    // The scramble may have changed in the meantime
+                    mainLooper.post(() -> updateLink());
+                }
 
                 if (!animationDone || isLocked && !isRunning) {
                     // Not ready to start the timer, yet. May be waiting on the animation of the
@@ -1089,6 +1121,7 @@ public class TimerFragment extends BaseFragment
                 } else if (!isRunning) { // Not running and not counting down.
                     switch (motionEvent.getAction()) {
                         case MotionEvent.ACTION_DOWN:
+                            isTouching = true;
 
                             if (holdingDNF) {
                                 holdingDNF = false;
@@ -1208,6 +1241,7 @@ public class TimerFragment extends BaseFragment
                 setScramble(realScramble);
             }
         }
+        updateLink();
         mainLooper.post(this::connect);
         bleClientManager = new BleClientManager(mContext);
     }
@@ -1346,6 +1380,7 @@ public class TimerFragment extends BaseFragment
 
         currentSolve.setId(CubicTimer.getDBHandler().addSolve(currentSolve));
         currentPenalty = NO_PENALTY;
+        if (isLinked()) markLinkSolved();
     }
 
     public void addTimeManually() {
@@ -1889,6 +1924,9 @@ public class TimerFragment extends BaseFragment
         hasStoppedTimerOnce = true;
         setLapTimeText();
         showToolbar();
+        // The other device may have changed the scramble during the solve. It is posted because the
+        // solve has to be saved with the old one.
+        mainLooper.post(this::updateLink);
     }
 
     /**
@@ -2013,6 +2051,12 @@ public class TimerFragment extends BaseFragment
      * Generates a new scramble and handles everything.
      */
     private void generateNewScramble() {
+        if (isLinked()) {
+            // The scrambles come from the link. It is posted because the current solve may have to
+            // be saved with the old one.
+            mainLooper.post(this::updateLink);
+            return;
+        }
         if (scrambleEnabled && currentTimerMode.equals(TIMER_MODE_TIMER)) {
             scrambleGeneratorAsync.cancel(true);
             scrambleGeneratorAsync = new GenerateScrambleSequence();
@@ -2098,59 +2142,12 @@ public class TimerFragment extends BaseFragment
                 scrambleDialog.setHintVisibility(View.GONE);
                 scrambleDialog.dismiss();
             }
-            canShowHint = false;
-            scrambleText.setText(R.string.generating_scramble);
-            scrambleText.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
-            scrambleText.setClickable(false);
-
-            scrambleButtonHint.setVisibility(View.GONE);
-            scrambleButtonEdit.setVisibility(View.GONE);
-            scrambleButtonReset.setVisibility(View.GONE);
-            scrambleButtonManualEntry.setVisibility(View.GONE);
-            scrambleProgress.setVisibility(View.VISIBLE);
-
-            // Broadcast scramble generating
-            new BroadcastBuilder(CATEGORY_UI_INTERACTIONS, ACTION_SCRAMBLE_GENERATING)
-                    .broadcast();
-
-            hideImage();
-            if (!isRunning)
-                progressSpinner.setVisibility(View.VISIBLE);
-            isLocked = true;
+            showScrambleGenerating();
         }
 
         @Override
         protected String doInBackground(String... params) {
-            if (currentPuzzle.equals(PuzzleUtils.TYPE_OTHER))
-                return " ";
-
-            try {
-                // MBLD : generate scramble multi times
-                if (currentPuzzle.equals(PuzzleUtils.TYPE_333MBLD)) {
-                    int i;
-                    String scramble = "";
-                    for (i = 0; i < currentMbldNum; i++) {
-                        if (i != 0) scramble = scramble + "\n";
-                        scramble = scramble + (i+1) + ") " + generator.getPuzzle().generateScramble();
-                    }
-
-                    return scramble;
-                }
-
-                String scramble = generator.getPuzzle().generateScramble();
-
-                // Clock : remove pin moves at the end of scramble to comply with 2024 regulation
-                //         without updating tnoodle-lib
-                if (currentPuzzle.equals(PuzzleUtils.TYPE_CLOCK)) {
-                    scramble = scramble.replaceAll("(UR|UL|DR|DL| )+$", "");
-                }
-                return scramble;
-            } catch (Exception e) {
-                Log.e(TAG, "Invalid puzzle for generator");
-            } catch (java.lang.VerifyError e) {
-                Log.e(TAG, "java.lang.VerifyError");
-            }
-            return "An error has occurred";
+            return generator.generateScramble(currentMbldNum);
         }
 
         @Override
@@ -2161,6 +2158,114 @@ public class TimerFragment extends BaseFragment
         @Override
         protected void onPostExecute(String scramble) {
             setScramble(scramble);
+        }
+    }
+
+    /**
+     * Updates the user interface while a scramble is being generated and locks the timer.
+     */
+    private void showScrambleGenerating() {
+        canShowHint = false;
+        scrambleText.setText(R.string.generating_scramble);
+        scrambleText.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+        scrambleText.setClickable(false);
+
+        scrambleButtonHint.setVisibility(View.GONE);
+        scrambleButtonEdit.setVisibility(View.GONE);
+        scrambleButtonReset.setVisibility(View.GONE);
+        scrambleButtonManualEntry.setVisibility(View.GONE);
+        scrambleProgress.setVisibility(View.VISIBLE);
+
+        // Broadcast scramble generating
+        new BroadcastBuilder(CATEGORY_UI_INTERACTIONS, ACTION_SCRAMBLE_GENERATING)
+                .broadcast();
+
+        hideImage();
+        if (!isRunning)
+            progressSpinner.setVisibility(View.VISIBLE);
+        isLocked = true;
+    }
+
+    /**
+     * Sets a scramble chosen by the user, also on the other device if there is one connected.
+     */
+    private void setUserScramble(String scramble) {
+        if (isLinked()) {
+            // Nothing to do if it is the current one, it can be solved as many times as needed
+            if (!scramble.equals(realScramble))
+                ScrambleLink.get().share(scramble);
+            return;
+        }
+        scrambleGeneratorAsync.cancel(true);
+        setScramble(scramble);
+    }
+
+    /**
+     * @return true if the scrambles are shared with another device. The trainer doesn't share them.
+     */
+    private boolean isLinked() {
+        return currentTimerMode.equals(TIMER_MODE_TIMER) && ScrambleLink.get().getState() != null;
+    }
+
+    private void markLinkSolved() {
+        linkSolved = true;
+        ScrambleLink.get().markDone(linkRound);
+    }
+
+    /**
+     * Shows the scramble that is shared with the other device and the state of the connection.
+     */
+    private void updateLink() {
+        if (scrambleText == null || !isAdded() || !currentTimerMode.equals(TIMER_MODE_TIMER)) {
+            return;
+        }
+
+        ScrambleSession.State state = ScrambleLink.get().getState();
+        if (state == null) {
+            linkStatus.setVisibility(View.GONE);
+            if (linkRound != 0 || linkWaiting) {
+                // Disconnected. Go on alone, with a new scramble if this one has been used.
+                boolean needsScramble = linkSolved || linkWaiting || realScramble == null
+                        || isRunning && !isTimeDisabled(currentPuzzle);
+                linkRound = 0;
+                linkSolved = false;
+                linkWaiting = false;
+                if (needsScramble) generateNewScramble();
+            }
+            return;
+        }
+
+        String status = getString(R.string.link_status, state.peerName, state.round);
+        if (state.iAmDone && !state.peerIsDone) {
+            status += "\n" + getString(R.string.link_status_i_am_done, state.peerName);
+        } else if (state.peerIsDone && !state.iAmDone) {
+            status += "\n" + getString(R.string.link_status_peer_is_done, state.peerName);
+        }
+        linkStatus.setText(status);
+        linkStatus.setVisibility(View.VISIBLE);
+
+        if (isRunning || countingDown || isTouching) {
+            // It will be called again
+            return;
+        }
+        if (!state.puzzle.equals(currentPuzzle)
+                || currentPuzzle.equals(TYPE_333MBLD) && state.mbldNum != currentMbldNum) {
+            // TimerFragmentMain is about to change the puzzle
+            return;
+        }
+
+        if (state.scramble == null) {
+            if (!linkWaiting) {
+                linkWaiting = true;
+                scrambleGeneratorAsync.cancel(true);
+                if (scrambleEnabled) showScrambleGenerating();
+            }
+        } else if (state.round != linkRound || linkWaiting) {
+            linkRound = state.round;
+            linkSolved = state.iAmDone;
+            linkWaiting = false;
+            scrambleGeneratorAsync.cancel(true);
+            if (scrambleEnabled) setScramble(state.scramble);
         }
     }
 

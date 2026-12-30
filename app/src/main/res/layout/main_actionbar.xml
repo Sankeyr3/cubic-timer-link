@@ -107,12 +107,28 @@
             app:srcCompat="@drawable/ic_history_off"
             tools:visibility="visible" />
 
+        <ImageView
+            android:id="@+id/nav_button_link"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerVertical="true"
+            android:layout_marginRight="4dp"
+            android:layout_toLeftOf="@id/nav_button_category"
+            android:alpha="1"
+            android:background="?selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/link_title"
+            android:focusable="true"
+            android:padding="8dp"
+            android:tint="?colorActionBarText"
+            app:srcCompat="@drawable/ic_link_phones" />
+
         <TextView
             android:id="@+id/puzzleNumber"
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:layout_marginRight="4dp"
-            android:layout_toLeftOf="@id/nav_button_category"
+            android:layout_toLeftOf="@id/nav_button_link"
             android:layout_centerVertical="true"
             android:paddingBottom="4dp"
             android:clickable="true"

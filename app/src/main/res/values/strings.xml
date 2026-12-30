@@ -428,7 +428,7 @@
     <string name="timer_serial_status_disconnect_open_exception_message">open exception</string>
     <string name="timer_serial_status_connect_message">connected</string>
 
-    <string name="timer_ble_status_message">"Bluetooth : "</string>
+    <string name="timer_ble_status_message">"Smart timer: "</string>
     <string name="timer_ble_status_no_support_message">not supported</string>
     <string name="timer_ble_status_disabled_message">disabled</string>
     <string name="timer_ble_status_connect_message">connected</string>
@@ -576,4 +576,29 @@
     <string name="list_sort_ascending">Ascending</string>
     <string name="list_sort_descending">Descending</string>
 
+    <!-- Shared scrambles between two devices -->
+    <string name="link_title">Same scramble on two phones</string>
+    <string name="link_intro">On one phone tap “Wait”, and on the other one “Search”. Both need this version of the app.</string>
+    <string name="link_button_wait">Wait for the other phone</string>
+    <string name="link_button_search">Search for the other phone</string>
+    <string name="link_button_search_again">Search again</string>
+    <string name="link_button_disconnect">Disconnect</string>
+    <string name="link_waiting_message">Waiting… On the other phone tap “Search” and choose “%1$s”.</string>
+    <string name="link_search_message">Choose the phone that is waiting:</string>
+    <string name="link_nothing_found">No phones found. Check that the other one is waiting and nearby.</string>
+    <string name="link_connecting">Connecting…</string>
+    <string name="link_connected_message">Connected to %1$s. Both phones have the same scramble. The next one appears when you have both finished.</string>
+    <string name="link_failed">Could not connect. Check that the other phone is waiting.</string>
+    <string name="link_no_permission">Bluetooth permission is needed. If Android doesn’t ask for it, grant it in the settings of the app.</string>
+    <string name="link_no_bluetooth">This device doesn’t have Bluetooth.</string>
+    <string name="link_bluetooth_off">Turn on Bluetooth to connect.</string>
+    <string name="link_not_visible">The phone has to be visible so that the other one can find it.</string>
+    <string name="link_location_off">Turn on the location. This version of Android needs it to search for Bluetooth devices.</string>
+    <string name="link_connected">Connected to %1$s</string>
+    <string name="link_closed_by_peer">The other phone has disconnected</string>
+    <string name="link_lost">The connection with the other phone has been lost</string>
+    <string name="link_incompatible">The other phone has a different version of the app</string>
+    <string name="link_status">Connected to %1$s · Scramble %2$d</string>
+    <string name="link_status_i_am_done">Waiting for %1$s to finish</string>
+    <string name="link_status_peer_is_done">%1$s has finished</string>
 </resources>

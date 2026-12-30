@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/outline_background_card_smoother">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minWidth="280dp"
+        android:orientation="vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            style="@style/DialogTitleTextStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/link_title" />
+
+        <TextView
+            android:id="@+id/message"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:textColor="#DE000000"
+            android:textSize="15sp"
+            tools:text="@string/link_intro" />
+
+        <TextView
+            android:id="@+id/error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:paddingLeft="8dp"
+            android:paddingRight="8dp"
+            android:textColor="#C62828"
+            android:textSize="14sp"
+            android:visibility="gone"
+            tools:text="@string/link_failed"
+            tools:visibility="visible" />
+
+        <me.zhanghai.android.materialprogressbar.MaterialProgressBar
+            android:id="@+id/progress"
+            style="@style/Widget.MaterialProgressBar.ProgressBar.Horizontal.NoPadding"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="16dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:mpb_progressStyle="horizontal"
+            app:mpb_progressTint="@color/md_blue_A700"
+            app:mpb_useIntrinsicPadding="false"
+            tools:visibility="visible" />
+
+        <LinearLayout
+            android:id="@+id/devices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/button_wait"
+            style="@style/LinkDialogButton"
+            android:text="@string/link_button_wait" />
+
+        <TextView
+            android:id="@+id/button_search"
+            style="@style/LinkDialogButton"
+            android:text="@string/link_button_search" />
+
+        <TextView
+            android:id="@+id/button_close"
+            style="@style/LinkDialogButton"
+            android:background="?selectableItemBackground"
+            android:text="@string/action_cancel"
+            android:textColor="#8A000000" />
+
+    </LinearLayout>
+</ScrollView>

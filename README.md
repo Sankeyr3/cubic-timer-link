@@ -1,3 +1,15 @@
+# Cubic Timer Link
+
+Modified version of [Cubic Timer](https://github.com/hato-ya/CubicTimer) 3.9.0 that connects two phones by Bluetooth so both always get the same scramble.
+
+- Tap the icon with two phones. On one phone choose "Wait" and on the other one "Search".
+- While they are connected the scramble box shows the name of the other phone and the number of the scramble, which has to be the same on both.
+- The next scramble appears when both have finished (or when anyone taps the new scramble button). The puzzle is also shared.
+
+The code is in `link/` (`ScrambleSession` has the protocol and `ScrambleLink` the Bluetooth connection).
+
+----
+
 Cubic Timer is a fork project from Twisty Timer by Ari Neto that support external stack timer.
 I really appreciate Ariovaldo Neto that making original Twisty Timer.
 https://github.com/aricneto/TwistyTimer

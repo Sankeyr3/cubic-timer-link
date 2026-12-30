@@ -291,7 +291,7 @@
     <string name="timer_serial_status_disconnect_open_failed_message">no se pudo abrir</string>
     <string name="timer_serial_status_disconnect_open_exception_message">excepción al abrir</string>
     <string name="timer_serial_status_connect_message">conectado</string>
-    <string name="timer_ble_status_message">"Bluetooth: "</string>
+    <string name="timer_ble_status_message">"Cronómetro Bluetooth: "</string>
     <string name="timer_ble_status_no_support_message">sin soporte</string>
     <string name="timer_ble_status_disabled_message">desactivado</string>
     <string name="timer_ble_status_connect_message">conectado</string>
@@ -390,4 +390,30 @@
     <string name="list_sort_date">Fecha</string>
     <string name="list_sort_ascending">Ascendente</string>
     <string name="list_sort_descending">Descendente</string>
+
+    <!-- Shared scrambles between two devices -->
+    <string name="link_title">Misma mezcla en dos móviles</string>
+    <string name="link_intro">En un móvil pulsa «Esperar» y en el otro «Buscar». Los dos necesitan esta versión de la app.</string>
+    <string name="link_button_wait">Esperar al otro móvil</string>
+    <string name="link_button_search">Buscar el otro móvil</string>
+    <string name="link_button_search_again">Buscar otra vez</string>
+    <string name="link_button_disconnect">Desconectar</string>
+    <string name="link_waiting_message">Esperando… En el otro móvil pulsa «Buscar» y elige «%1$s».</string>
+    <string name="link_search_message">Elige el móvil que está esperando:</string>
+    <string name="link_nothing_found">No se ha encontrado ningún móvil. Comprueba que el otro está esperando y cerca.</string>
+    <string name="link_connecting">Conectando…</string>
+    <string name="link_connected_message">Conectado con %1$s. Los dos móviles tienen la misma mezcla. La siguiente sale cuando habéis terminado los dos.</string>
+    <string name="link_failed">No se ha podido conectar. Comprueba que el otro móvil está esperando.</string>
+    <string name="link_no_permission">Hace falta el permiso de Bluetooth. Si Android no lo pide, dalo en los ajustes de la app.</string>
+    <string name="link_no_bluetooth">Este dispositivo no tiene Bluetooth.</string>
+    <string name="link_bluetooth_off">Activa el Bluetooth para conectar.</string>
+    <string name="link_not_visible">El móvil tiene que estar visible para que el otro lo encuentre.</string>
+    <string name="link_location_off">Activa la ubicación. Esta versión de Android la necesita para buscar dispositivos Bluetooth.</string>
+    <string name="link_connected">Conectado con %1$s</string>
+    <string name="link_closed_by_peer">El otro móvil se ha desconectado</string>
+    <string name="link_lost">Se ha perdido la conexión con el otro móvil</string>
+    <string name="link_incompatible">El otro móvil tiene otra versión de la app</string>
+    <string name="link_status">Conectado con %1$s · Mezcla %2$d</string>
+    <string name="link_status_i_am_done">Esperando a que termine %1$s</string>
+    <string name="link_status_peer_is_done">%1$s ya ha terminado</string>
 </resources>

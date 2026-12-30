@@ -24,6 +24,9 @@ import com.hatopigeon.cubictimer.fragment.dialog.CategorySelectDialog;
 import com.hatopigeon.cubictimer.fragment.dialog.BottomSheetTrainerDialog;
 import com.hatopigeon.cubictimer.fragment.dialog.PuzzleSelectDialog;
 import com.hatopigeon.cubictimer.listener.DialogListenerMessage;
+import com.hatopigeon.cubictimer.fragment.dialog.ScrambleLinkDialog;
+import com.hatopigeon.cubictimer.link.ScrambleLink;
+import com.hatopigeon.cubictimer.link.ScrambleSession;
 import com.hatopigeon.cubictimer.puzzle.TrainerScrambler;
 import com.hatopigeon.cubictimer.utils.InsetsUtils;
 import com.hatopigeon.cubictimer.utils.Prefs;
@@ -84,6 +87,7 @@ import static com.hatopigeon.cubictimer.utils.PuzzleUtils.isTimeDisabled;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_BLUETOOTH_CONNECT;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_BLUETOOTH_CONNECTED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_BLUETOOTH_DISCONNECTED;
+import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_LINK_CHANGED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_CHANGED_CATEGORY;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_CHANGED_THEME;
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_DELETE_SELECTED_TIMES;
@@ -145,6 +149,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
     private static final String TAG_CATEGORY_DIALOG = "select_category_dialog";
     private static final String TAG_PUZZLE_DIALOG   = "puzzle_spinner_dialog_fragment";
+    private static final String TAG_LINK_DIALOG     = "scramble_link_dialog";
 
     private Unbinder mUnbinder;
 
@@ -158,6 +163,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
     @BindView(R.id.nav_button_settings) View      navButtonSettings;
     @BindView(R.id.nav_button_bluetooth) ImageView navButtonBluetooth;
+    @BindView(R.id.nav_button_link) ImageView     navButtonLink;
     @BindView(R.id.nav_button_category) View      navButtonCategory;
     @BindView(R.id.nav_button_history) ImageView navButtonHistory;
 
@@ -193,6 +199,13 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
     private int selectCount = 0;
 
+    // True during a solve. The puzzle must not change until it finishes.
+    private boolean isTimerBusy = false;
+    private final Runnable timerFinishedRunnable = () -> {
+        isTimerBusy = false;
+        updateLink();
+    };
+
     private CategorySelectDialog categoryDialog;
 
     private View.OnClickListener clickListener = new View.OnClickListener() {
@@ -218,6 +231,10 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                 case R.id.nav_button_bluetooth:
                     broadcast(CATEGORY_UI_INTERACTIONS, ACTION_BLUETOOTH_CONNECT);
                     break;
+                case R.id.nav_button_link:
+                    if (mFragmentManager.findFragmentByTag(TAG_LINK_DIALOG) == null)
+                        ScrambleLinkDialog.newInstance().show(mFragmentManager, TAG_LINK_DIALOG);
+                    break;
                 case R.id.puzzleNumber:
                     MaterialDialog dialog = ThemeUtils.roundDialog(mContext, new MaterialDialog.Builder(mContext)
                             .title(R.string.input_number_of_puzzles)
@@ -225,6 +242,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                             .input(null, String.valueOf(currentMbldNum), false, (dialog1, input) -> {
                                 currentMbldNum = Math.max(Integer.parseInt(input.toString()), 2);
                                 Prefs.edit().putInt(R.string.pk_last_used_mbld_num, currentMbldNum).apply();
+                                ScrambleLink.get().requestPuzzle(currentPuzzle, currentMbldNum);
 
                                 mFragmentManager
                                         .beginTransaction()
@@ -312,7 +330,12 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                         ((MainActivity) getActivity()).onRecreateRequired();
                     } catch (Exception e) {}
                     break;
+                case ACTION_LINK_CHANGED:
+                    updateLink();
+                    break;
                 case ACTION_TIMER_STARTED:
+                    isTimerBusy = true;
+                    mToolbar.removeCallbacks(timerFinishedRunnable);
                     getMainActivity().setDrawerLock(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
                     viewPager.setPagingEnabled(false);
                     activateTabLayout(false);
@@ -339,6 +362,9 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                             .alpha(1)
                             .setDuration(mAnimationDuration)
                             .withEndAction(() -> broadcast(CATEGORY_UI_INTERACTIONS, ACTION_TOOLBAR_RESTORED));
+
+                    // Wait until TimerFragment has finished with the solve
+                    mToolbar.postDelayed(timerFinishedRunnable, mAnimationDuration * 2 + 200);
 
                     activateTabLayout(true);
                     if (pagerEnabled)
@@ -531,9 +557,12 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
         navButtonHistory.setOnClickListener(clickListener);
         navButtonSettings.setOnClickListener(clickListener);
         navButtonBluetooth.setOnClickListener(clickListener);
+        navButtonLink.setOnClickListener(clickListener);
         puzzleNumber.setOnClickListener(clickListener);
 
         if (savedInstanceState == null) {
+            // Use the same puzzle as the connected device
+            if (currentTimerMode.equals(TIMER_MODE_TIMER)) saveLinkPuzzle();
             // Remember last used puzzle
             currentPuzzle = Prefs.getString(R.string.pk_last_used_puzzle, PuzzleUtils.TYPE_333);
             updateCurrentCategory();
@@ -718,6 +747,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
         // Sets up the toolbar with the icons appropriate to the current page.
         mToolbar.post(() -> setupPage(currentPage));
         super.onResume();
+        updateLink();
     }
 
     @Override
@@ -797,6 +827,10 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                             .start();
                 }
 
+                if (navButtonLink != null && currentTimerMode.equals(TIMER_MODE_TIMER)) {
+                    navButtonLink.setVisibility(View.VISIBLE);
+                }
+
                 if (puzzleNumber != null && currentPuzzle.equals(PuzzleUtils.TYPE_333MBLD)) {
                     puzzleNumber.setVisibility(View.VISIBLE);
                     puzzleNumber.animate()
@@ -809,6 +843,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
             case LIST_PAGE:
             case GRAPH_PAGE:
+                if (navButtonLink != null) navButtonLink.setVisibility(View.GONE);
                 if (navButtonHistory != null) {
                     navButtonHistory.setVisibility(View.VISIBLE);
                     navButtonHistory.animate()
@@ -918,6 +953,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
         currentPuzzle = text;
         Prefs.edit().putString(R.string.pk_last_used_puzzle, currentPuzzle).apply();
+        ScrambleLink.get().requestPuzzle(currentPuzzle, currentMbldNum);
         updateCurrentCategory();
 
         PuzzleSelectDialog selectDialog = (PuzzleSelectDialog) mFragmentManager.findFragmentByTag(TAG_PUZZLE_DIALOG);
@@ -929,6 +965,39 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                 .replace(R.id.main_activity_container,
                         TimerFragmentMain.newInstance(currentPuzzle, currentPuzzleCategory, currentMbldNum, "reset", currentTimerMode, currentPuzzleSubset, currentPage), "fragment_main")
                 .commit();
+    }
+
+    /**
+     * Saves the puzzle of the connected device as the last used one, so it is the one that is
+     * loaded when this fragment is created.
+     *
+     * @return false if there is no other device connected or it already is the current one
+     */
+    private boolean saveLinkPuzzle() {
+        ScrambleSession.State state = ScrambleLink.get().getState();
+        if (state == null) return false;
+        boolean isMbld = state.puzzle.equals(PuzzleUtils.TYPE_333MBLD);
+        if (state.puzzle.equals(currentPuzzle) && (!isMbld || state.mbldNum == currentMbldNum)) return false;
+        Prefs.edit().putString(R.string.pk_last_used_puzzle, state.puzzle).apply();
+        if (isMbld) Prefs.edit().putInt(R.string.pk_last_used_mbld_num, state.mbldNum).apply();
+        return true;
+    }
+
+    /**
+     * Shows if there is another device connected and changes to its puzzle.
+     */
+    private void updateLink() {
+        if (navButtonLink == null) return;
+        navButtonLink.setImageResource(ScrambleLink.get().getState() != null
+                ? R.drawable.ic_link_phones_connected : R.drawable.ic_link_phones);
+
+        if (isResumed() && !isTimerBusy && currentTimerMode.equals(TIMER_MODE_TIMER) && saveLinkPuzzle()) {
+            mFragmentManager
+                    .beginTransaction()
+                    .replace(R.id.main_activity_container,
+                            TimerFragmentMain.newInstance(currentPuzzle, currentPuzzleCategory, currentMbldNum, "reset", currentTimerMode, currentPuzzleSubset, currentPage), "fragment_main")
+                    .commit();
+        }
     }
 
     public int getCurrentPage() {
