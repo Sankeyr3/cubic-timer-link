@@ -5,6 +5,7 @@ Modified version of [Cubic Timer](https://github.com/hato-ya/CubicTimer) 3.9.0 t
 - Tap the icon with two phones. On one phone choose "Wait" and on the other one "Search".
 - While they are connected the scramble box shows the name of the other phone and the number of the scramble, which has to be the same on both.
 - The next scramble appears when both have finished (or when anyone taps the new scramble button). The puzzle is also shared.
+- When both have finished, the time of the other phone is shown below yours, with who has won and by how much.
 
 The code is in `link/` (`ScrambleSession` has the protocol and `ScrambleLink` the Bluetooth connection).
 
