@@ -21,6 +21,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Point;
@@ -129,6 +130,8 @@ import static com.hatopigeon.cubictimer.utils.PuzzleUtils.FORMAT_STATS;
 import static com.hatopigeon.cubictimer.utils.PuzzleUtils.NO_PENALTY;
 import static com.hatopigeon.cubictimer.utils.PuzzleUtils.PENALTY_DNF;
 import static com.hatopigeon.cubictimer.utils.PuzzleUtils.PENALTY_PLUSTWO;
+import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TIME_DNF;
+import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TIME_UNKNOWN;
 import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TYPE_333;
 import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TYPE_333FMC;
 import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TYPE_333MBLD;
@@ -260,6 +263,11 @@ public class TimerFragment extends BaseFragment
     private boolean linkSolved = false;
     // True while waiting for the scramble of the other device
     private boolean linkWaiting = false;
+    // The last solve that counted for a shared round, and that round (0 if none)
+    private Solve linkSolve = null;
+    private int linkSolvedRound = 0;
+    // True from the end of a solve to the start of the next one
+    private boolean linkShowResult = false;
     // The scramble must not change while the user is touching the timer to start it
     private boolean isTouching = false;
     private GetOptimalCross optimalCrossAsync;
@@ -346,6 +354,12 @@ public class TimerFragment extends BaseFragment
     CardView scrambleBox;
     @BindView(R.id.link_status)
     TextView linkStatus;
+    @BindView(R.id.link_result)
+    View linkResult;
+    @BindView(R.id.link_result_time)
+    TextView linkResultTime;
+    @BindView(R.id.link_result_message)
+    TextView linkResultMessage;
     @BindView(R.id.scramble_text)
     AppCompatTextView scrambleText;
     @BindView(R.id.scramble_img)
@@ -573,6 +587,7 @@ public class TimerFragment extends BaseFragment
                                         chronometer.reset(); // Reset to "0.00".
                                     congratsText.setVisibility(View.GONE);
                                     lapTimeText.setText("");
+                                    changeLinkTime(TIME_UNKNOWN);
                                     broadcast(CATEGORY_TIME_DATA_CHANGES, ACTION_TIMES_MODIFIED);
                                 }
                                 hideButtons(true, true);
@@ -587,6 +602,7 @@ public class TimerFragment extends BaseFragment
                     currentSolve = PuzzleUtils.applyPenalty(currentSolve, PENALTY_DNF);
                     chronometer.setPenalty(PuzzleUtils.PENALTY_DNF);
                     dbHandler.updateSolve(currentSolve);
+                    changeLinkTime(getLinkTime(currentSolve));
                     hideButtons(true, false);
                     broadcast(CATEGORY_TIME_DATA_CHANGES, ACTION_TIMES_MODIFIED);
                     break;
@@ -595,6 +611,7 @@ public class TimerFragment extends BaseFragment
                         currentSolve = PuzzleUtils.applyPenalty(currentSolve, PENALTY_PLUSTWO);
                         chronometer.setPenalty(PuzzleUtils.PENALTY_PLUSTWO);
                         dbHandler.updateSolve(currentSolve);
+                        changeLinkTime(getLinkTime(currentSolve));
                         broadcast(CATEGORY_TIME_DATA_CHANGES, ACTION_TIMES_MODIFIED);
                     }
                     hideButtons(true, false);
@@ -622,6 +639,7 @@ public class TimerFragment extends BaseFragment
                     currentSolve = PuzzleUtils.applyPenalty(currentSolve, NO_PENALTY);
                     chronometer.setPenalty(PuzzleUtils.NO_PENALTY);
                     dbHandler.updateSolve(currentSolve);
+                    changeLinkTime(getLinkTime(currentSolve));
                     hideButtons(false, true);
                     broadcast(CATEGORY_TIME_DATA_CHANGES, ACTION_TIMES_MODIFIED);
                     break;
@@ -1777,6 +1795,9 @@ public class TimerFragment extends BaseFragment
         lockOrientation(getActivity());
         broadcast(CATEGORY_UI_INTERACTIONS, ACTION_TIMER_STARTED);
 
+        linkShowResult = false;
+        hideLinkResult();
+
         // check if views are initialized
         if (scrambleImg == null || expandedImageView == null || congratsText == null ||
                 chronometer == null || inspectionText == null || startTimerLayout == null ||
@@ -2209,7 +2230,103 @@ public class TimerFragment extends BaseFragment
 
     private void markLinkSolved() {
         linkSolved = true;
-        ScrambleLink.get().markDone(linkRound);
+        linkShowResult = true;
+        if (ScrambleLink.get().markDone(linkRound, getLinkTime(currentSolve))) {
+            linkSolvedRound = linkRound;
+            linkSolve = currentSolve;
+        } else if (linkSolvedRound != linkRound) {
+            // The other device has skipped this scramble, so there is nothing to compare
+            linkSolvedRound = 0;
+            linkSolve = null;
+        }
+        updateLinkResult(ScrambleLink.get().getState());
+    }
+
+    private static long getLinkTime(Solve solve) {
+        if (solve == null) return TIME_UNKNOWN;
+        return solve.getPenalty() == PENALTY_DNF ? TIME_DNF : solve.getTime();
+    }
+
+    /** Sends the new time to the other device, if the current solve is the one that counted. */
+    private void changeLinkTime(long time) {
+        if (isLinked()) {
+            if (linkSolvedRound != 0 && currentSolve == linkSolve)
+                ScrambleLink.get().changeTime(linkSolvedRound, time);
+        } else {
+            // It isn't true any more
+            hideLinkResult();
+        }
+    }
+
+    /**
+     * Shows the time of the other device below the one of this device, and who has won.
+     */
+    private void updateLinkResult(@Nullable ScrambleSession.State state) {
+        if (linkResult == null) return;
+        ScrambleSession.Result result = state == null ? null : state.result;
+        if (!linkShowResult || result == null || result.round != linkSolvedRound
+                || result.myTime == TIME_UNKNOWN || result.peerTime == TIME_UNKNOWN) {
+            hideLinkResult();
+            return;
+        }
+
+        long mine = roundLinkTime(result.myTime);
+        long other = roundLinkTime(result.peerTime);
+        String times = state.peerName + ": " + convertTimeToString(other, FORMAT_SINGLE, currentPuzzle);
+        if (currentSolve != linkSolve) {
+            // The scramble has been solved again, but only the first time counts
+            times += " · " + getString(R.string.link_result_mine,
+                    convertTimeToString(mine, FORMAT_SINGLE, currentPuzzle));
+        }
+
+        int winner = ScrambleSession.compareTimes(mine, other);
+        boolean hasDnf = mine == TIME_DNF || other == TIME_DNF;
+        String message;
+        int color;
+        if (winner > 0) {
+            message = hasDnf ? getString(R.string.link_result_won_dnf)
+                    : getString(R.string.link_result_won, getDifferenceString(other, mine, currentPuzzle));
+            color = R.color.link_result_won;
+        } else if (winner < 0) {
+            message = hasDnf ? getString(R.string.link_result_lost_dnf)
+                    : getString(R.string.link_result_lost, getDifferenceString(mine, other, currentPuzzle));
+            color = R.color.link_result_lost;
+        } else {
+            message = getString(R.string.link_result_tie);
+            color = R.color.link_result_tie;
+        }
+        linkResultTime.setText(times);
+        linkResultTime.setTextColor(getResources().getColor(color));
+        linkResultMessage.setText(message);
+        linkResultMessage.setTextColor(getResources().getColor(color));
+        linkResult.setVisibility(View.VISIBLE);
+        // The MBLD results have two lines
+        linkResult.setTranslationY(currentPuzzle.equals(TYPE_333MBLD) ? ThemeUtils.dpToPix(mContext, 60) : 0);
+        linkResult.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        moveBelowLinkResult(linkResult.getMeasuredHeight());
+    }
+
+    /** The difference must match the times on the screen. */
+    private long roundLinkTime(long time) {
+        return time < 0 || isTimeDisabled(currentPuzzle) || PuzzleUtils.isThousandthEnabled()
+                ? time : time / 10 * 10;
+    }
+
+    private void hideLinkResult() {
+        if (linkResult == null) return;
+        linkResult.setVisibility(View.GONE);
+        moveBelowLinkResult(0);
+    }
+
+    /** Makes room for the result between the time and what is usually below it. */
+    private void moveBelowLinkResult(int distance) {
+        quickActionButtons.setTranslationY(distance);
+        // In portrait it is inside another layout
+        View undo = undoButton.getParent() == rootLayout ? undoButton : (View) undoButton.getParent();
+        undo.setTranslationY(distance);
+        // In landscape it is on the right of the time
+        if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT)
+            lapTimeText.setTranslationY(distance);
     }
 
     /**
@@ -2223,6 +2340,9 @@ public class TimerFragment extends BaseFragment
         ScrambleSession.State state = ScrambleLink.get().getState();
         if (state == null) {
             linkStatus.setVisibility(View.GONE);
+            // The result stays until the next solve, but the rounds of another connection are others
+            linkSolvedRound = 0;
+            linkSolve = null;
             if (linkRound != 0 || linkWaiting) {
                 // Disconnected. Go on alone, with a new scramble if this one has been used.
                 boolean needsScramble = linkSolved || linkWaiting || realScramble == null
@@ -2243,6 +2363,7 @@ public class TimerFragment extends BaseFragment
         }
         linkStatus.setText(status);
         linkStatus.setVisibility(View.VISIBLE);
+        updateLinkResult(state);
 
         if (isRunning || countingDown || isTouching) {
             // It will be called again

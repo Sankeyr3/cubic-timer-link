@@ -111,6 +111,55 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
+    <!-- Below the time. The buttons are moved down when it is visible -->
+    <LinearLayout
+        android:id="@+id/link_result"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignBaseline="@id/chronometer"
+        android:layout_centerHorizontal="true"
+        android:orientation="vertical"
+        android:paddingLeft="16dp"
+        android:paddingTop="6dp"
+        android:paddingRight="16dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/background_link_result"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingLeft="14dp"
+            android:paddingTop="4dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="4dp">
+
+            <TextView
+                android:id="@+id/link_result_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="middle"
+                android:fontFamily="@font/lato_bold"
+                android:maxWidth="260dp"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textSize="16sp"
+                tools:text="Pixel 8: 13.20" />
+
+            <TextView
+                android:id="@+id/link_result_message"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:fontFamily="@font/lato_bold"
+                android:maxLines="1"
+                android:textSize="13sp"
+                tools:text="Has ganado por 0.85" />
+        </LinearLayout>
+    </LinearLayout>
+
     <include
         layout="@layout/item_qa_buttons"
         android:layout_width="wrap_content"

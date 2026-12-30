@@ -438,6 +438,10 @@ public class PuzzleUtils {
         }
     }
 
+    public static boolean isThousandthEnabled() {
+        return sEnableThousandth;
+    }
+
     public static void setEnableThousandth(boolean enableThousandth) {
         sEnableThousandth = enableThousandth;
     }

@@ -416,4 +416,10 @@
     <string name="link_status">Conectado con %1$s · Mezcla %2$d</string>
     <string name="link_status_i_am_done">Esperando a que termine %1$s</string>
     <string name="link_status_peer_is_done">%1$s ya ha terminado</string>
+    <string name="link_result_mine">Tú: %1$s</string>
+    <string name="link_result_won">Has ganado por %1$s</string>
+    <string name="link_result_lost">Has perdido por %1$s</string>
+    <string name="link_result_won_dnf">Has ganado</string>
+    <string name="link_result_lost_dnf">Has perdido</string>
+    <string name="link_result_tie">Empate</string>
 </resources>

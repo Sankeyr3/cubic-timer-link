@@ -250,8 +250,13 @@ public final class ScrambleLink {
     // Shared actions. They do nothing if there is no other device connected.
 
     /** @see ScrambleSession#markDone */
-    public void markDone(int round) {
-        if (session != null) session.markDone(round);
+    public boolean markDone(int round, long time) {
+        return session != null && session.markDone(round, time);
+    }
+
+    /** @see ScrambleSession#changeTime */
+    public void changeTime(int round, long time) {
+        if (session != null) session.changeTime(round, time);
     }
 
     /** @see ScrambleSession#requestNew */

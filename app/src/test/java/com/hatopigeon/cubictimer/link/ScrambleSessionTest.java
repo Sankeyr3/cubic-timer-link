@@ -39,7 +39,11 @@ public class ScrambleSessionTest {
         }
 
         void finish() {
-            session.markDone(state().round);
+            finish(10_000);
+        }
+
+        void finish(long time) {
+            session.markDone(state().round, time);
         }
     }
 
@@ -141,7 +145,7 @@ public class ScrambleSessionTest {
         start();
         host.session.requestNew();
         waitForSame(2);
-        guest.session.markDone(1);
+        assertFalse(guest.session.markDone(1, 10_000));
         host.finish();
         settle();
         assertEquals(2, host.state().round);
@@ -224,6 +228,85 @@ public class ScrambleSessionTest {
         out.writeInt(ScrambleSession.VERSION + 1);
         waitFor(() -> host.closed != null);
         assertEquals(ScrambleSession.CloseReason.INCOMPATIBLE, host.closed);
+    }
+
+    private void waitForResult(int round, long hostTime, long guestTime) {
+        waitFor(() -> {
+            ScrambleSession.Result h = host.state().result, g = guest.state().result;
+            return h != null && g != null && h.round == round && g.round == round
+                    && h.myTime == hostTime && h.peerTime == guestTime
+                    && g.myTime == guestTime && g.peerTime == hostTime;
+        });
+    }
+
+    @Test
+    public void resultOfBothOrders() {
+        start();
+        host.finish(12_340);
+        waitFor(() -> guest.state().peerIsDone);
+        assertNull(host.state().result);
+        assertNull(guest.state().result);
+        guest.finish(11_110);
+        waitForSame(2);
+        waitForResult(1, 12_340, 11_110);
+
+        guest.finish(9_000);
+        waitFor(() -> host.state().peerIsDone);
+        // The last result stays until both have finished
+        waitForResult(1, 12_340, 11_110);
+        host.finish(-1);
+        waitForSame(3);
+        waitForResult(2, -1, 9_000);
+    }
+
+    @Test
+    public void penaltiesChangeTheResult() {
+        start();
+        guest.finish(10_000);
+        guest.session.changeTime(1, 12_000);
+        waitFor(() -> host.state().peerIsDone);
+        host.finish(11_000);
+        waitForSame(2);
+        waitForResult(1, 11_000, 12_000);
+        // The next round has already started
+        host.session.changeTime(1, 13_000);
+        guest.session.changeTime(1, -1);
+        waitForResult(1, 13_000, -1);
+        host.session.changeTime(1, -2);
+        waitForResult(1, -2, -1);
+        // It doesn't change the current round
+        assertFalse(host.state().iAmDone);
+        assertFalse(guest.state().peerIsDone);
+    }
+
+    @Test
+    public void onlyTheFirstTimeCounts() {
+        start();
+        guest.finish(10_000);
+        assertFalse(guest.session.markDone(1, 5_000));
+        host.finish(11_000);
+        waitForResult(1, 11_000, 10_000);
+    }
+
+    @Test
+    public void skippedRoundHasNoResult() {
+        start();
+        guest.finish(10_000);
+        waitFor(() -> host.state().peerIsDone);
+        host.session.requestNew();
+        waitForSame(2);
+        assertNull(host.state().result);
+        assertNull(guest.state().result);
+    }
+
+    @Test
+    public void whoWins() {
+        assertTrue(ScrambleSession.compareTimes(10_000, 10_010) > 0);
+        assertTrue(ScrambleSession.compareTimes(10_010, 10_000) < 0);
+        assertEquals(0, ScrambleSession.compareTimes(10_000, 10_000));
+        assertTrue(ScrambleSession.compareTimes(10_000, -1) > 0);
+        assertTrue(ScrambleSession.compareTimes(-1, 10_000) < 0);
+        assertEquals(0, ScrambleSession.compareTimes(-1, -1));
     }
 
     /** Both users press everything at random. In the end both devices must agree. */

@@ -12,6 +12,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
+import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TIME_DNF;
+import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TIME_UNKNOWN;
+
 /**
  * Keeps the scramble of two connected devices identical. It only needs a pair of streams, so it
  * knows nothing about Bluetooth (or Android).
@@ -36,6 +39,20 @@ public class ScrambleSession {
 
     public enum CloseReason {LOCAL, PEER, LOST, INCOMPATIBLE}
 
+    /** The times of both devices in a round that both have finished. */
+    public static class Result {
+        public final int round;
+        /** In the format of the solves, or {@code TIME_DNF}, or {@code TIME_UNKNOWN} if deleted. */
+        public final long myTime;
+        public final long peerTime;
+
+        Result(int round, long myTime, long peerTime) {
+            this.round = round;
+            this.myTime = myTime;
+            this.peerTime = peerTime;
+        }
+    }
+
     /** An immutable copy of the state of the session. */
     public static class State {
         public final String peerName;
@@ -47,6 +64,8 @@ public class ScrambleSession {
         public final String scramble;
         public final boolean iAmDone;
         public final boolean peerIsDone;
+        /** Of the last round that both have finished, or null if there isn't any. */
+        public final Result result;
 
         State(ScrambleSession s) {
             peerName = s.peerName;
@@ -56,11 +75,12 @@ public class ScrambleSession {
             scramble = s.scramble;
             iAmDone = s.iAmDone;
             peerIsDone = s.peerIsDone;
+            result = s.result;
         }
     }
 
     static final int MAGIC = 0x43544c4b; // "CTLK"
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     private static final int MAX_NAME = 40;
     // DataOutputStream.writeUTF() can not write more than 65535 bytes (3 per char at most)
     static final int MAX_SCRAMBLE = 20000;
@@ -72,6 +92,7 @@ public class ScrambleSession {
     private static final int MSG_SET = 5;
     private static final int MSG_PUZZLE = 6;
     private static final int MSG_BYE = 7;
+    private static final int MSG_TIME = 8;
 
     private interface Message {
         void write(DataOutputStream out) throws IOException;
@@ -96,6 +117,10 @@ public class ScrambleSession {
     private String scramble;
     private boolean iAmDone;
     private boolean peerIsDone;
+    // Of the current round, only valid when done
+    private long myTime;
+    private long peerTime;
+    private Result result;
 
     // Host only. The scramble of the next round is generated in advance, as some puzzles are slow.
     // While "nextScramble" is null there is always exactly one valid generation on its way.
@@ -160,18 +185,51 @@ public class ScrambleSession {
 
     // Actions of the user of this device
 
-    /** The user has finished a solve with the scramble of the given round. */
-    public void markDone(int solvedRound) {
+    /**
+     * The user has finished a solve with the scramble of the given round.
+     *
+     * @return false if it doesn't count: the round has ended or it had already been solved
+     */
+    public boolean markDone(int solvedRound, long time) {
         synchronized (this) {
-            if (closed || solvedRound != round || iAmDone || scramble == null) return;
+            if (closed || solvedRound != round || iAmDone || scramble == null) return false;
             iAmDone = true;
+            myTime = time;
             send(o -> {
                 o.writeByte(MSG_DONE);
                 o.writeInt(solvedRound);
+                o.writeLong(time);
             });
             finishRoundIfDone();
         }
         listener.onChanged();
+        return true;
+    }
+
+    /** The time of a round that this user has already finished has changed (penalty, deleted...). */
+    public void changeTime(int solvedRound, long time) {
+        synchronized (this) {
+            if (closed) return;
+            if (solvedRound == round && iAmDone) myTime = time;
+            if (result != null && solvedRound == result.round)
+                result = new Result(solvedRound, time, result.peerTime);
+            send(o -> {
+                o.writeByte(MSG_TIME);
+                o.writeInt(solvedRound);
+                o.writeLong(time);
+            });
+        }
+        listener.onChanged();
+    }
+
+    /**
+     * @return positive if the first time wins, negative if it loses, 0 if it is a tie. A DNF loses
+     * against any time.
+     */
+    public static int compareTimes(long mine, long other) {
+        if (mine == TIME_DNF || other == TIME_DNF)
+            return Boolean.compare(other == TIME_DNF, mine == TIME_DNF);
+        return Long.compare(other, mine);
     }
 
     /** Asks for another scramble for both devices. */
@@ -268,7 +326,9 @@ public class ScrambleSession {
     }
 
     private void finishRoundIfDone() {
-        if (host && iAmDone && peerIsDone) startRound(takeNextScramble());
+        if (!iAmDone || !peerIsDone) return;
+        result = new Result(round, myTime, peerTime);
+        if (host) startRound(takeNextScramble());
     }
 
     private void generateNext() {
@@ -376,11 +436,25 @@ public class ScrambleSession {
             }
             case MSG_DONE: {
                 int solvedRound = in.readInt();
+                long time = in.readLong();
+                if (!isValidTime(time)) return false;
                 synchronized (this) {
-                    if (solvedRound == round) {
+                    if (solvedRound == round && !peerIsDone) {
                         peerIsDone = true;
+                        peerTime = time;
                         finishRoundIfDone();
                     }
+                }
+                return true;
+            }
+            case MSG_TIME: {
+                int solvedRound = in.readInt();
+                long time = in.readLong();
+                if (!isValidTime(time)) return false;
+                synchronized (this) {
+                    if (solvedRound == round && peerIsDone) peerTime = time;
+                    if (result != null && solvedRound == result.round)
+                        result = new Result(solvedRound, result.myTime, time);
                 }
                 return true;
             }
@@ -439,6 +513,10 @@ public class ScrambleSession {
 
     private static boolean isValidMbldNum(int n) {
         return n >= 2 && n <= 99;
+    }
+
+    private static boolean isValidTime(long time) {
+        return time >= 0 || time == TIME_DNF || time == TIME_UNKNOWN;
     }
 
     private static boolean isValidScramble(String s) {

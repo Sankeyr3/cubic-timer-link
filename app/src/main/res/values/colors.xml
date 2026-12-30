@@ -39,4 +39,8 @@
 
     <color name="materialGray">#EEEEEE</color>
 
+    <color name="link_result_won">#4CE07A</color>
+    <color name="link_result_lost">#FF6B60</color>
+    <color name="link_result_tie">#FFFFFF</color>
+
 </resources>

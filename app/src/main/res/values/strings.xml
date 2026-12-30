@@ -601,4 +601,10 @@
     <string name="link_status">Connected to %1$s · Scramble %2$d</string>
     <string name="link_status_i_am_done">Waiting for %1$s to finish</string>
     <string name="link_status_peer_is_done">%1$s has finished</string>
+    <string name="link_result_mine">You: %1$s</string>
+    <string name="link_result_won">You won by %1$s</string>
+    <string name="link_result_lost">You lost by %1$s</string>
+    <string name="link_result_won_dnf">You won</string>
+    <string name="link_result_lost_dnf">You lost</string>
+    <string name="link_result_tie">Tie</string>
 </resources>
