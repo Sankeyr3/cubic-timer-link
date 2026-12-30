@@ -422,4 +422,5 @@
     <string name="link_result_won_dnf">Has ganado</string>
     <string name="link_result_lost_dnf">Has perdido</string>
     <string name="link_result_tie">Empate</string>
+    <string name="link_result_average">%1$s Ao5: %2$s</string>
 </resources>

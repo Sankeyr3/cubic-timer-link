@@ -78,6 +78,7 @@ import com.hatopigeon.cubictimer.link.ScrambleSession;
 import com.hatopigeon.cubictimer.puzzle.TrainerScrambler;
 import com.hatopigeon.cubictimer.solver.RubiksCubeOptimalCross;
 import com.hatopigeon.cubictimer.solver.RubiksCubeOptimalXCross;
+import com.hatopigeon.cubictimer.stats.AverageCalculator;
 import com.hatopigeon.cubictimer.stats.Statistics;
 import com.hatopigeon.cubictimer.stats.StatisticsCache;
 import com.hatopigeon.cubictimer.utils.CountdownWarning;
@@ -268,6 +269,8 @@ public class TimerFragment extends BaseFragment
     private int linkSolvedRound = 0;
     // True from the end of a solve to the start of the next one
     private boolean linkShowResult = false;
+    // True while the scramble is hidden because the other device has not finished yet
+    private boolean linkBlank = false;
     // The scramble must not change while the user is touching the timer to start it
     private boolean isTouching = false;
     private GetOptimalCross optimalCrossAsync;
@@ -356,6 +359,8 @@ public class TimerFragment extends BaseFragment
     TextView linkStatus;
     @BindView(R.id.link_result)
     View linkResult;
+    @BindView(R.id.link_average)
+    TextView linkAverage;
     @BindView(R.id.link_result_time)
     TextView linkResultTime;
     @BindView(R.id.link_result_message)
@@ -595,6 +600,7 @@ public class TimerFragment extends BaseFragment
                             .build());
                     break;
                 case R.id.qa_retry:
+                    if (linkBlank) break;
                     setUserScramble(currentScramble);
                     retryButton.setImageDrawable(getResources().getDrawable(R.drawable.ic_baseline_replay_circle_filled_24));
                     break;
@@ -1057,7 +1063,7 @@ public class TimerFragment extends BaseFragment
                     stopChronometer();
                     chronometer.reset();
                     chronometer.setPenalty(PuzzleUtils.PENALTY_DNF);    // order is important, penalty is cleared at chronometer.reset()
-                    currentScramble = realScramble;
+                    currentScramble = linkBlank ? "" : realScramble;
                     generateNewScramble();
                     addNewSolve();
                     inspectionText.setVisibility(View.GONE);
@@ -1707,7 +1713,7 @@ public class TimerFragment extends BaseFragment
                     .translationY(0)
                     .setDuration(mAnimationDuration);
             scrambleBox.setEnabled(true);
-            if (scrambleImgEnabled) {
+            if (scrambleImgEnabled && !linkBlank) {
                 scrambleImg.setEnabled(true);
                 showImage();
             }
@@ -1924,7 +1930,7 @@ public class TimerFragment extends BaseFragment
         isRunning = true;
 
         if (scrambleEnabled && !isTimeDisabled(currentPuzzle)) {
-            currentScramble = realScramble;
+            currentScramble = linkBlank ? "" : realScramble;
             generateNewScramble();
         }
     }
@@ -2263,7 +2269,7 @@ public class TimerFragment extends BaseFragment
      */
     private void updateLinkResult(@Nullable ScrambleSession.State state) {
         if (linkResult == null) return;
-        ScrambleSession.Result result = state == null ? null : state.result;
+        ScrambleSession.Result result = state == null ? null : state.getLastResult();
         if (!linkShowResult || result == null || result.round != linkSolvedRound
                 || result.myTime == TIME_UNKNOWN || result.peerTime == TIME_UNKNOWN) {
             hideLinkResult();
@@ -2304,6 +2310,59 @@ public class TimerFragment extends BaseFragment
         linkResult.setTranslationY(currentPuzzle.equals(TYPE_333MBLD) ? ThemeUtils.dpToPix(mContext, 60) : 0);
         linkResult.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         moveBelowLinkResult(linkResult.getMeasuredHeight());
+        updateLinkAverage(state);
+    }
+
+    /**
+     * Every five shared scrambles, shows the average of the other device above the ones of this
+     * device. The other solves of the session don't count.
+     */
+    private void updateLinkAverage(@NonNull ScrambleSession.State state) {
+        linkAverage.setVisibility(View.GONE);
+        // The MBLD results don't have a comparable average
+        if (state.results.size() < 5 || state.getLastResult().number % 5 != 0
+                || currentPuzzle.equals(TYPE_333MBLD)) {
+            return;
+        }
+        long[] myTimes = new long[5];
+        long[] peerTimes = new long[5];
+        for (int i = 0; i < 5; i++) {
+            ScrambleSession.Result r = state.results.get(state.results.size() - 5 + i);
+            // Zero is not a time, the statistics ignore it too
+            if (r.myTime == TIME_UNKNOWN || r.peerTime == TIME_UNKNOWN
+                    || r.myTime == 0 || r.peerTime == 0) return;
+            myTimes[i] = r.myTime;
+            peerTimes[i] = r.peerTime;
+        }
+        long mine = getLinkAverage(myTimes);
+        long other = getLinkAverage(peerTimes);
+        int winner = ScrambleSession.compareTimes(mine, other);
+        boolean hasDnf = mine == TIME_DNF || other == TIME_DNF;
+        String diff = convertTimeToString(Math.abs(mine - other), FORMAT_STATS, currentPuzzle);
+        String message;
+        int color;
+        if (winner > 0) {
+            message = hasDnf ? getString(R.string.link_result_won_dnf) : getString(R.string.link_result_won, diff);
+            color = R.color.link_result_won;
+        } else if (winner < 0) {
+            message = hasDnf ? getString(R.string.link_result_lost_dnf) : getString(R.string.link_result_lost, diff);
+            color = R.color.link_result_lost;
+        } else {
+            message = getString(R.string.link_result_tie);
+            color = R.color.link_result_tie;
+        }
+        String name = state.peerName.length() > 14 ? state.peerName.substring(0, 13) + "…" : state.peerName;
+        linkAverage.setText(getString(R.string.link_result_average, name,
+                convertTimeToString(other, FORMAT_STATS, currentPuzzle)) + "\n" + message);
+        linkAverage.setTextColor(getResources().getColor(color));
+        linkAverage.setVisibility(View.VISIBLE);
+    }
+
+    private static long getLinkAverage(long[] times) {
+        boolean thousandth = PuzzleUtils.isThousandthEnabled();
+        long average = AverageCalculator.averageOf5(times, thousandth);
+        // The difference must match the averages on the screen
+        return average < 0 || thousandth ? average : average / 10 * 10;
     }
 
     /** The difference must match the times on the screen. */
@@ -2315,6 +2374,7 @@ public class TimerFragment extends BaseFragment
     private void hideLinkResult() {
         if (linkResult == null) return;
         linkResult.setVisibility(View.GONE);
+        linkAverage.setVisibility(View.GONE);
         moveBelowLinkResult(0);
     }
 
@@ -2388,6 +2448,27 @@ public class TimerFragment extends BaseFragment
             scrambleGeneratorAsync.cancel(true);
             if (scrambleEnabled) setScramble(state.scramble);
         }
+        if (state.scramble != null && state.iAmDone && scrambleEnabled) showLinkBlank();
+    }
+
+    /**
+     * Hides the scramble that has just been solved until the other device finishes too. It is still
+     * possible to ask for another one.
+     */
+    private void showLinkBlank() {
+        linkBlank = true;
+        canShowHint = false;
+        scrambleText.setText("");
+        scrambleBox.setOnClickListener(null);
+        scrambleBox.setClickable(false);
+        scrambleButtonHint.setVisibility(View.GONE);
+        scrambleButtonEdit.setVisibility(View.GONE);
+        scrambleButtonManualEntry.setVisibility(View.GONE);
+        scrambleButtonReset.setVisibility(View.VISIBLE);
+        if (scrambleImgEnabled) {
+            expandedImageView.setVisibility(View.GONE);
+            hideImage();
+        }
     }
 
     /**
@@ -2396,6 +2477,7 @@ public class TimerFragment extends BaseFragment
      */
     private void setScramble(final String scramble) {
         realScramble = scramble;
+        linkBlank = false;
 
         if (currentTimerMode.equals(TIMER_MODE_TIMER)) {
             // save the scramble especially for MBLD
@@ -2408,7 +2490,7 @@ public class TimerFragment extends BaseFragment
         scrambleText.post(() -> {
             if (chronometer != null)
                 chronometer.post(() -> {
-                    if (scrambleText != null) {
+                    if (scrambleText != null && !linkBlank) {
                         // Calculate surrounding layouts to make sure the scramble text doesn't intersect any element
                         // If it does, show only a "tap here to see more" hint instead of the scramble
                         Rect scrambleRect = new Rect(scrambleBox.getLeft(), scrambleBox.getTop(), scrambleBox.getRight(), scrambleBox.getBottom());
@@ -2497,7 +2579,7 @@ public class TimerFragment extends BaseFragment
         @Override
         protected void onPostExecute(Drawable drawable) {
             super.onPostExecute(drawable);
-            if (!isRunning) {
+            if (!isRunning && !linkBlank) {
                 if (scrambleImg != null)
                     showImage();
             }

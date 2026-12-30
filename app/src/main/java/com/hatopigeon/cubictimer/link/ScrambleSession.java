@@ -7,6 +7,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -42,12 +45,15 @@ public class ScrambleSession {
     /** The times of both devices in a round that both have finished. */
     public static class Result {
         public final int round;
+        /** Position among the finished rounds with this puzzle, the skipped ones don't count. From 1. */
+        public final int number;
         /** In the format of the solves, or {@code TIME_DNF}, or {@code TIME_UNKNOWN} if deleted. */
         public final long myTime;
         public final long peerTime;
 
-        Result(int round, long myTime, long peerTime) {
+        Result(int round, int number, long myTime, long peerTime) {
             this.round = round;
+            this.number = number;
             this.myTime = myTime;
             this.peerTime = peerTime;
         }
@@ -64,8 +70,8 @@ public class ScrambleSession {
         public final String scramble;
         public final boolean iAmDone;
         public final boolean peerIsDone;
-        /** Of the last round that both have finished, or null if there isn't any. */
-        public final Result result;
+        /** The last rounds that both have finished with this puzzle, the newest is the last one. */
+        public final List<Result> results;
 
         State(ScrambleSession s) {
             peerName = s.peerName;
@@ -75,12 +81,19 @@ public class ScrambleSession {
             scramble = s.scramble;
             iAmDone = s.iAmDone;
             peerIsDone = s.peerIsDone;
-            result = s.result;
+            results = Collections.unmodifiableList(new ArrayList<>(s.results));
+        }
+
+        /** @return the result of the last round that both have finished, or null */
+        public Result getLastResult() {
+            return results.isEmpty() ? null : results.get(results.size() - 1);
         }
     }
 
     static final int MAGIC = 0x43544c4b; // "CTLK"
-    static final int VERSION = 2;
+    static final int VERSION = 3;
+    /** How many results are kept, for the averages. */
+    public static final int MAX_RESULTS = 5;
     private static final int MAX_NAME = 40;
     // DataOutputStream.writeUTF() can not write more than 65535 bytes (3 per char at most)
     static final int MAX_SCRAMBLE = 20000;
@@ -93,6 +106,7 @@ public class ScrambleSession {
     private static final int MSG_PUZZLE = 6;
     private static final int MSG_BYE = 7;
     private static final int MSG_TIME = 8;
+    private static final int MSG_RESULT = 9;
 
     private interface Message {
         void write(DataOutputStream out) throws IOException;
@@ -120,7 +134,8 @@ public class ScrambleSession {
     // Of the current round, only valid when done
     private long myTime;
     private long peerTime;
-    private Result result;
+    // The host decides which rounds have been finished by both
+    private final List<Result> results = new ArrayList<>();
 
     // Host only. The scramble of the next round is generated in advance, as some puzzles are slow.
     // While "nextScramble" is null there is always exactly one valid generation on its way.
@@ -211,8 +226,11 @@ public class ScrambleSession {
         synchronized (this) {
             if (closed) return;
             if (solvedRound == round && iAmDone) myTime = time;
-            if (result != null && solvedRound == result.round)
-                result = new Result(solvedRound, time, result.peerTime);
+            for (int i = 0; i < results.size(); i++) {
+                Result r = results.get(i);
+                if (r.round == solvedRound)
+                    results.set(i, new Result(r.round, r.number, time, r.peerTime));
+            }
             send(o -> {
                 o.writeByte(MSG_TIME);
                 o.writeInt(solvedRound);
@@ -320,15 +338,31 @@ public class ScrambleSession {
         }
         puzzle = newPuzzle;
         mbldNum = newMbldNum;
+        results.clear();
         nextScramble = null;
         generateNext();
         startRound(null);
     }
 
     private void finishRoundIfDone() {
-        if (!iAmDone || !peerIsDone) return;
-        result = new Result(round, myTime, peerTime);
-        if (host) startRound(takeNextScramble());
+        if (!host || !iAmDone || !peerIsDone) return;
+        final Result r = new Result(round, results.isEmpty() ? 1
+                : results.get(results.size() - 1).number + 1, myTime, peerTime);
+        addResult(r);
+        send(o -> {
+            o.writeByte(MSG_RESULT);
+            o.writeInt(r.round);
+            o.writeInt(r.number);
+            o.writeLong(r.myTime);
+        });
+        startRound(takeNextScramble());
+    }
+
+    private void addResult(Result r) {
+        // It starts again with every puzzle
+        if (r.number == 1) results.clear();
+        results.add(r);
+        if (results.size() > MAX_RESULTS) results.remove(0);
     }
 
     private void generateNext() {
@@ -453,8 +487,23 @@ public class ScrambleSession {
                 if (!isValidTime(time)) return false;
                 synchronized (this) {
                     if (solvedRound == round && peerIsDone) peerTime = time;
-                    if (result != null && solvedRound == result.round)
-                        result = new Result(solvedRound, result.myTime, time);
+                    for (int i = 0; i < results.size(); i++) {
+                        Result r = results.get(i);
+                        if (r.round == solvedRound)
+                            results.set(i, new Result(r.round, r.number, r.myTime, time));
+                    }
+                }
+                return true;
+            }
+            case MSG_RESULT: {
+                int finishedRound = in.readInt();
+                int number = in.readInt();
+                long time = in.readLong();
+                if (host || number < 1 || !isValidTime(time)) return false;
+                synchronized (this) {
+                    // The time of this device may have changed since the host received it
+                    if (finishedRound == round && iAmDone)
+                        addResult(new Result(finishedRound, number, myTime, time));
                 }
                 return true;
             }

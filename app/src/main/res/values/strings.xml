@@ -607,4 +607,5 @@
     <string name="link_result_won_dnf">You won</string>
     <string name="link_result_lost_dnf">You lost</string>
     <string name="link_result_tie">Tie</string>
+    <string name="link_result_average">%1$s Ao5: %2$s</string>
 </resources>

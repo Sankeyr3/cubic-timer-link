@@ -27,6 +27,18 @@ public final class AverageCalculator extends AverageCalculatorSuper {
     }
 
     /**
+     * Calculates the average of five times in the same way as the statistics of the session.
+     *
+     * @param times five times in milliseconds, or {@link PuzzleUtils#TIME_DNF}
+     * @return the average, or {@link PuzzleUtils#TIME_DNF}
+     */
+    public static long averageOf5(long[] times, boolean enableThousandth) {
+        AverageCalculator calculator = new AverageCalculator(5, 5, enableThousandth);
+        for (long time : times) calculator.addTime(time == PuzzleUtils.TIME_DNF ? DNF : time);
+        return tr(calculator.getCurrentAverage());
+    }
+
+    /**
      * Adds a solve time to be included in the calculation of the average. Solve times should be
      * added in chronological order (i.e., by solve time-stamp, not solve time).
      *

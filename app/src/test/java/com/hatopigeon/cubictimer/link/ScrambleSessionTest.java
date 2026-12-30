@@ -232,7 +232,7 @@ public class ScrambleSessionTest {
 
     private void waitForResult(int round, long hostTime, long guestTime) {
         waitFor(() -> {
-            ScrambleSession.Result h = host.state().result, g = guest.state().result;
+            ScrambleSession.Result h = host.state().getLastResult(), g = guest.state().getLastResult();
             return h != null && g != null && h.round == round && g.round == round
                     && h.myTime == hostTime && h.peerTime == guestTime
                     && g.myTime == guestTime && g.peerTime == hostTime;
@@ -244,8 +244,8 @@ public class ScrambleSessionTest {
         start();
         host.finish(12_340);
         waitFor(() -> guest.state().peerIsDone);
-        assertNull(host.state().result);
-        assertNull(guest.state().result);
+        assertNull(host.state().getLastResult());
+        assertNull(guest.state().getLastResult());
         guest.finish(11_110);
         waitForSame(2);
         waitForResult(1, 12_340, 11_110);
@@ -295,8 +295,52 @@ public class ScrambleSessionTest {
         waitFor(() -> host.state().peerIsDone);
         host.session.requestNew();
         waitForSame(2);
-        assertNull(host.state().result);
-        assertNull(guest.state().result);
+        assertNull(host.state().getLastResult());
+        assertNull(guest.state().getLastResult());
+    }
+
+    private void playRound(long hostTime, long guestTime) {
+        int round = host.state().round;
+        host.finish(hostTime);
+        guest.finish(guestTime);
+        waitForSame(round + 1);
+        waitForResult(round, hostTime, guestTime);
+        assertEquals(host.state().getLastResult().number, guest.state().getLastResult().number);
+    }
+
+    @Test
+    public void resultsOfTheLastFive() {
+        start();
+        for (int i = 1; i <= 4; i++) playRound(10_000 + i, 20_000 + i);
+        // A skipped scramble doesn't count
+        guest.finish(1);
+        guest.session.requestNew();
+        waitForSame(6);
+        assertEquals(4, guest.state().getLastResult().number);
+        playRound(10_005, 20_005);
+        assertEquals(5, guest.state().getLastResult().number);
+        guest.session.changeTime(6, -1);
+        waitForResult(6, 10_005, -1);
+        for (Side side : new Side[]{host, guest}) {
+            assertEquals(5, side.state().results.size());
+            for (int i = 0; i < 4; i++) {
+                ScrambleSession.Result r = side.state().results.get(i);
+                assertEquals(i + 1, r.number);
+                assertEquals((side == host ? 10_001 : 20_001) + i, r.myTime);
+                assertEquals((side == host ? 20_001 : 10_001) + i, r.peerTime);
+            }
+        }
+        playRound(10_006, 20_006);
+        assertEquals(6, guest.state().getLastResult().number);
+        assertEquals(2, guest.state().results.get(0).number);
+
+        // Every puzzle starts again
+        guest.session.requestPuzzle("222", 5);
+        waitForSame(9);
+        playRound(5_000, 6_000);
+        assertEquals(1, guest.state().getLastResult().number);
+        assertEquals(1, guest.state().results.size());
+        assertEquals(1, host.state().results.size());
     }
 
     @Test

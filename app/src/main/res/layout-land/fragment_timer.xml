@@ -229,7 +229,7 @@
         android:id="@+id/detail_average_record_message"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_above="@id/sessionDetailTextAverage"
+        android:layout_above="@id/link_average"
         android:layout_alignRight="@id/sessionDetailTextAverage"
         android:layout_alignParentRight="true"
         android:layout_marginRight="16dp"
@@ -244,6 +244,27 @@
         android:textSize="12sp"
         android:textStyle="bold"
         android:visibility="gone"
+        tools:visibility="visible" />
+
+    <!-- Every five shared scrambles -->
+    <TextView
+        android:id="@+id/link_average"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_above="@id/sessionDetailTextAverage"
+        android:layout_alignParentRight="true"
+        android:layout_marginRight="8dp"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/background_link_result"
+        android:fontFamily="@font/lato_bold"
+        android:gravity="right"
+        android:paddingLeft="8dp"
+        android:paddingTop="3dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="4dp"
+        android:textSize="12sp"
+        android:visibility="gone"
+        tools:text="Pixel 8 Ao5: 12.34\nHas ganado por 0.50"
         tools:visibility="visible" />
 
     <TextView
