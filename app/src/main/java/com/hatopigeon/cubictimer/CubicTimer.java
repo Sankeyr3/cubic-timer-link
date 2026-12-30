@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import androidx.multidex.MultiDexApplication;
 
 import com.hatopigeon.cubictimer.database.DatabaseHandler;
+import com.hatopigeon.cubictimer.link.ScrambleLink;
 import com.hatopigeon.cubictimer.utils.LocaleUtils;
 
 import net.danlew.android.joda.JodaTimeAndroid;
@@ -48,6 +49,8 @@ public class CubicTimer extends MultiDexApplication {
         sDBHandler = new DatabaseHandler();
 
         LocaleUtils.updateLocale(getAppContext());
+
+        ScrambleLink.get().init(this);
     }
 
     /**

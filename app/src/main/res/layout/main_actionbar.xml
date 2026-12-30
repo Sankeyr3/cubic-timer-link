@@ -121,7 +121,19 @@
             android:focusable="true"
             android:padding="8dp"
             android:tint="?colorActionBarText"
-            app:srcCompat="@drawable/ic_link_phones" />
+            app:srcCompat="@drawable/ic_online" />
+
+        <View
+            android:id="@+id/online_dot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:layout_alignTop="@id/nav_button_link"
+            android:layout_alignRight="@id/nav_button_link"
+            android:layout_marginTop="5dp"
+            android:layout_marginRight="5dp"
+            android:background="@drawable/online_dot"
+            android:visibility="gone"
+            tools:visibility="visible" />
 
         <TextView
             android:id="@+id/puzzleNumber"

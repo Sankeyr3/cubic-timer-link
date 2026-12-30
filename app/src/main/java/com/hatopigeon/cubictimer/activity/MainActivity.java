@@ -38,6 +38,8 @@ import com.hatopigeon.cubictimer.fragment.TimerFragment;
 import com.hatopigeon.cubictimer.fragment.TimerFragmentMain;
 import com.hatopigeon.cubictimer.fragment.dialog.ExportImportDialog;
 import com.hatopigeon.cubictimer.fragment.dialog.PuzzleChooserDialog;
+import com.hatopigeon.cubictimer.fragment.dialog.ScrambleLinkDialog;
+import com.hatopigeon.cubictimer.link.ScrambleLink;
 import com.hatopigeon.cubictimer.fragment.dialog.SchemeSelectDialogMain;
 import com.hatopigeon.cubictimer.fragment.dialog.ThemeSelectDialog;
 import com.hatopigeon.cubictimer.items.Solve;
@@ -171,6 +173,7 @@ public class MainActivity extends AppCompatActivity
     private String mExportPuzzleType = "";
     private String mExportPuzzleCategory = "";
     private boolean mIsToArchive = false;
+    private boolean showOnlineDialog = false;
 
     /**
      * Sets drawer lock mode
@@ -231,6 +234,7 @@ public class MainActivity extends AppCompatActivity
         }
 
         handleDrawer(savedInstanceState);
+        if (savedInstanceState == null) handleInvite(getIntent());
 
         // Close drawer on back pressed
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -248,6 +252,29 @@ public class MainActivity extends AppCompatActivity
                 setEnabled(true);
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleInvite(intent);
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        if (showOnlineDialog) ScrambleLinkDialog.show(fragmentManager);
+        showOnlineDialog = false;
+    }
+
+    /** Accepts the invitation of a friend, if the app has been opened with one. */
+    private void handleInvite(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        String code = intent.getData().getLastPathSegment();
+        if (code == null) return;
+        ScrambleLink.get().acceptInvite(code);
+        showOnlineDialog = true;
     }
 
     /* NOTE: Leaving this here (commented out) as it may be useful again (probably soon).

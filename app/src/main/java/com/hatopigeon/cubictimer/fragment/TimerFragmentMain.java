@@ -25,6 +25,7 @@ import com.hatopigeon.cubictimer.fragment.dialog.BottomSheetTrainerDialog;
 import com.hatopigeon.cubictimer.fragment.dialog.PuzzleSelectDialog;
 import com.hatopigeon.cubictimer.listener.DialogListenerMessage;
 import com.hatopigeon.cubictimer.fragment.dialog.ScrambleLinkDialog;
+import com.hatopigeon.cubictimer.link.OnlineClient;
 import com.hatopigeon.cubictimer.link.ScrambleLink;
 import com.hatopigeon.cubictimer.link.ScrambleSession;
 import com.hatopigeon.cubictimer.puzzle.TrainerScrambler;
@@ -149,7 +150,6 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
     private static final String TAG_CATEGORY_DIALOG = "select_category_dialog";
     private static final String TAG_PUZZLE_DIALOG   = "puzzle_spinner_dialog_fragment";
-    private static final String TAG_LINK_DIALOG     = "scramble_link_dialog";
 
     private Unbinder mUnbinder;
 
@@ -162,6 +162,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
     @BindView(R.id.puzzleSpinner)View            puzzleSpinnerLayout;
 
     @BindView(R.id.nav_button_settings) View      navButtonSettings;
+    @BindView(R.id.online_dot) View onlineDot;
     @BindView(R.id.nav_button_bluetooth) ImageView navButtonBluetooth;
     @BindView(R.id.nav_button_link) ImageView     navButtonLink;
     @BindView(R.id.nav_button_category) View      navButtonCategory;
@@ -206,6 +207,10 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
         updateLink();
     };
 
+    // The friend that wants to connect
+    private MaterialDialog callDialog;
+    private String callId;
+
     private CategorySelectDialog categoryDialog;
 
     private View.OnClickListener clickListener = new View.OnClickListener() {
@@ -232,8 +237,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                     broadcast(CATEGORY_UI_INTERACTIONS, ACTION_BLUETOOTH_CONNECT);
                     break;
                 case R.id.nav_button_link:
-                    if (mFragmentManager.findFragmentByTag(TAG_LINK_DIALOG) == null)
-                        ScrambleLinkDialog.newInstance().show(mFragmentManager, TAG_LINK_DIALOG);
+                    ScrambleLinkDialog.show(mFragmentManager);
                     break;
                 case R.id.puzzleNumber:
                     MaterialDialog dialog = ThemeUtils.roundDialog(mContext, new MaterialDialog.Builder(mContext)
@@ -764,6 +768,8 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
             bgImage = null;
         }
         bgGradientOverlay = null;
+        // The next one will show it again
+        dismissCallDialog();
 
         super.onDestroyView();
         mUnbinder.unbind();
@@ -829,6 +835,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
 
                 if (navButtonLink != null && currentTimerMode.equals(TIMER_MODE_TIMER)) {
                     navButtonLink.setVisibility(View.VISIBLE);
+                    updateOnlineDot();
                 }
 
                 if (puzzleNumber != null && currentPuzzle.equals(PuzzleUtils.TYPE_333MBLD)) {
@@ -844,6 +851,7 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
             case LIST_PAGE:
             case GRAPH_PAGE:
                 if (navButtonLink != null) navButtonLink.setVisibility(View.GONE);
+                updateOnlineDot();
                 if (navButtonHistory != null) {
                     navButtonHistory.setVisibility(View.VISIBLE);
                     navButtonHistory.animate()
@@ -989,7 +997,9 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
     private void updateLink() {
         if (navButtonLink == null) return;
         navButtonLink.setImageResource(ScrambleLink.get().getState() != null
-                ? R.drawable.ic_link_phones_connected : R.drawable.ic_link_phones);
+                ? R.drawable.ic_link_phones_connected : R.drawable.ic_online);
+        updateOnlineDot();
+        updateIncomingCall(ScrambleLink.get().getClient());
 
         if (isResumed() && !isTimerBusy && currentTimerMode.equals(TIMER_MODE_TIMER) && saveLinkPuzzle()) {
             mFragmentManager
@@ -998,6 +1008,38 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
                             TimerFragmentMain.newInstance(currentPuzzle, currentPuzzleCategory, currentMbldNum, "reset", currentTimerMode, currentPuzzleSubset, currentPage), "fragment_main")
                     .commit();
         }
+    }
+
+    /** Shows on the button if there is any friend online. */
+    private void updateOnlineDot() {
+        if (onlineDot == null) return;
+        OnlineClient client = ScrambleLink.get().getClient();
+        onlineDot.setVisibility(navButtonLink.getVisibility() == View.VISIBLE
+                && client != null && client.isAnyFriendOnline() ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * Asks if a friend can connect, but never during a solve.
+     */
+    private void updateIncomingCall(@Nullable OnlineClient client) {
+        String id = client == null ? null : client.getIncomingCall();
+        if (callDialog != null && !callId.equals(id)) dismissCallDialog();
+        if (id == null || callDialog != null || isTimerBusy || !isResumed()) return;
+        callId = id;
+        callDialog = ThemeUtils.roundDialog(mContext, new MaterialDialog.Builder(mContext)
+                .content(R.string.online_incoming, client.getIncomingCallName())
+                .positiveText(R.string.online_accept)
+                .negativeText(R.string.online_decline)
+                .onPositive((dialog, which) -> client.answer(id, true))
+                .onNegative((dialog, which) -> client.answer(id, false))
+                .cancelListener(dialog -> client.answer(id, false))
+                .build());
+        callDialog.show();
+    }
+
+    private void dismissCallDialog() {
+        if (callDialog != null) callDialog.dismiss();
+        callDialog = null;
     }
 
     public int getCurrentPage() {

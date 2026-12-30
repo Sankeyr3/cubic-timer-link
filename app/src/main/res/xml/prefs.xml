@@ -16,6 +16,18 @@
 
     <Preference android:layout="@layout/divider_preference_category" />
 
+    <PreferenceCategory android:title="@string/link_title">
+
+        <Preference
+            android:icon="@drawable/ic_online"
+            android:key="@string/pk_online_name"
+            android:persistent="false"
+            android:title="@string/online_name_title" />
+
+    </PreferenceCategory>
+
+    <Preference android:layout="@layout/divider_preference_category" />
+
     <PreferenceCategory android:title="@string/pref_category_title_timer">
 
         <!-- Pseudo-preference that will trigger the opening of the sub-settings. -->

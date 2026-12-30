@@ -1,78 +1,55 @@
 package com.hatopigeon.cubictimer.fragment.dialog;
 
-import android.Manifest;
-import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothClass;
-import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.location.LocationManager;
-import android.os.Build;
 import android.os.Bundle;
+import android.text.InputFilter;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
-import androidx.core.location.LocationManagerCompat;
 import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.FragmentManager;
 
+import com.afollestad.materialdialogs.MaterialDialog;
 import com.hatopigeon.cubicify.R;
+import com.hatopigeon.cubictimer.link.OnlineClient;
 import com.hatopigeon.cubictimer.link.ScrambleLink;
 import com.hatopigeon.cubictimer.link.ScrambleSession;
 import com.hatopigeon.cubictimer.utils.TTIntent;
-
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import com.hatopigeon.cubictimer.utils.ThemeUtils;
 
 import butterknife.BindView;
 import butterknife.ButterKnife;
 import butterknife.Unbinder;
 
 /**
- * Connects this device with another one to share the scrambles. One of them has to wait and the
- * other one has to look for it.
+ * The online mode: asks for the name the first time, and then shows the friends to connect with one
+ * of them and share the scrambles.
  */
-@SuppressLint("MissingPermission")
 public class ScrambleLinkDialog extends DialogFragment {
-    private static final int DISCOVERABLE_SECONDS = 300;
+    private static final String TAG = "scramble_link_dialog";
 
     @BindView(R.id.message) TextView message;
-    @BindView(R.id.error) TextView error;
+    @BindView(R.id.name) EditText name;
     @BindView(R.id.progress) View progress;
-    @BindView(R.id.devices) ViewGroup deviceList;
-    @BindView(R.id.button_wait) TextView waitButton;
-    @BindView(R.id.button_search) TextView searchButton;
+    @BindView(R.id.friends) ViewGroup friendList;
+    @BindView(R.id.button_action) TextView actionButton;
     @BindView(R.id.button_close) TextView closeButton;
 
     private Unbinder mUnbinder;
-
-    // What the user has chosen, it continues when the permissions are granted
-    private boolean wantsToWait;
-    private boolean searching;
     private boolean connectedBefore;
-    // By address
-    private final Map<String, String> devices = new LinkedHashMap<>();
-
-    private ActivityResultLauncher<String[]> permissionLauncher;
-    private ActivityResultLauncher<Intent> enableLauncher;
-    private ActivityResultLauncher<Intent> discoverableLauncher;
+    private boolean inviting;
 
     private final BroadcastReceiver linkReceiver = new BroadcastReceiver() {
         @Override
@@ -81,42 +58,9 @@ public class ScrambleLinkDialog extends DialogFragment {
         }
     };
 
-    private final BroadcastReceiver discoveryReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-            if (searching && device != null) {
-                addDevice(device, intent.getStringExtra(BluetoothDevice.EXTRA_NAME));
-            }
-            update();
-        }
-    };
-
-    public static ScrambleLinkDialog newInstance() {
-        return new ScrambleLinkDialog();
-    }
-
-    @Override
-    public void onCreate(@Nullable Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        if (savedInstanceState != null) wantsToWait = savedInstanceState.getBoolean("wantsToWait");
-
-        permissionLauncher = registerForActivityResult(
-                new ActivityResultContracts.RequestMultiplePermissions(), result -> {
-                    if (hasPermissions()) proceed();
-                    else showError(R.string.link_no_permission);
-                });
-        enableLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(), result -> {
-                    if (result.getResultCode() == Activity.RESULT_OK) proceed();
-                    else showError(R.string.link_bluetooth_off);
-                });
-        discoverableLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(), result -> {
-                    // The result code is the number of seconds
-                    if (result.getResultCode() != Activity.RESULT_CANCELED) ScrambleLink.get().listen();
-                    else showError(R.string.link_not_visible);
-                });
+    /** Shows it, unless it is already there. */
+    public static void show(FragmentManager manager) {
+        if (manager.findFragmentByTag(TAG) == null) new ScrambleLinkDialog().show(manager, TAG);
     }
 
     @Override
@@ -132,203 +76,119 @@ public class ScrambleLinkDialog extends DialogFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        connectedBefore = ScrambleLink.get().getStatus() == ScrambleLink.Status.CONNECTED;
+        connectedBefore = ScrambleLink.get().getState() != null;
 
-        waitButton.setOnClickListener(v -> {
-            wantsToWait = true;
-            proceed();
-        });
-        searchButton.setOnClickListener(v -> {
-            wantsToWait = false;
-            proceed();
-        });
-        closeButton.setOnClickListener(v -> {
-            if (ScrambleLink.get().getStatus() == ScrambleLink.Status.CONNECTED) {
-                ScrambleLink.get().disconnect();
-            }
-            dismiss();
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(ScrambleLink.MAX_NAME)});
+        name.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId != EditorInfo.IME_ACTION_DONE) return false;
+            ScrambleLink.get().setMyName(name.getText().toString());
+            return false; // Hides the keyboard
         });
 
         TTIntent.registerReceiver(linkReceiver, TTIntent.CATEGORY_UI_INTERACTIONS);
-        IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_FOUND);
-        filter.addAction(BluetoothDevice.ACTION_NAME_CHANGED);
-        filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED);
-        filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
-        // Exported because Bluetooth is not part of the system process
-        ContextCompat.registerReceiver(requireContext(), discoveryReceiver, filter,
-                ContextCompat.RECEIVER_EXPORTED);
         update();
-    }
-
-    @Override
-    public void onSaveInstanceState(@NonNull Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putBoolean("wantsToWait", wantsToWait);
     }
 
     @Override
     public void onDestroyView() {
         TTIntent.unregisterReceiver(linkReceiver);
-        requireContext().unregisterReceiver(discoveryReceiver);
-        stopSearching();
         // Nobody can see that it is still waiting without this dialog
-        if (!requireActivity().isChangingConfigurations()
-                && ScrambleLink.get().getStatus() != ScrambleLink.Status.CONNECTED) {
-            ScrambleLink.get().disconnect();
-        }
+        OnlineClient client = ScrambleLink.get().getClient();
+        if (client != null && !requireActivity().isChangingConfigurations()) client.cancelCall();
         mUnbinder.unbind();
         super.onDestroyView();
-    }
-
-    private static String[] getNeededPermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            return new String[]{
-                    Manifest.permission.BLUETOOTH_CONNECT,
-                    Manifest.permission.BLUETOOTH_SCAN,
-                    Manifest.permission.BLUETOOTH_ADVERTISE};
-        }
-        // Looking for devices needs the location in old versions
-        return new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
-    }
-
-    private boolean hasPermissions() {
-        if (wantsToWait && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
-        for (String permission : getNeededPermissions()) {
-            if (ContextCompat.checkSelfPermission(requireContext(), permission)
-                    != PackageManager.PERMISSION_GRANTED) return false;
-        }
-        return true;
-    }
-
-    /** Does what the user has chosen, after asking for anything that is missing. */
-    private void proceed() {
-        error.setVisibility(View.GONE);
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null) {
-            showError(R.string.link_no_bluetooth);
-            return;
-        }
-        if (!hasPermissions()) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                Toast.makeText(requireContext(), R.string.ble_permission_content, Toast.LENGTH_LONG).show();
-            }
-            permissionLauncher.launch(getNeededPermissions());
-            return;
-        }
-        if (wantsToWait) {
-            stopSearching();
-            // It also enables Bluetooth
-            discoverableLauncher.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, DISCOVERABLE_SECONDS));
-        } else if (!adapter.isEnabled()) {
-            enableLauncher.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
-        } else {
-            search(adapter);
-        }
-    }
-
-    private void search(BluetoothAdapter adapter) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            LocationManager manager = (LocationManager) requireContext().getSystemService(Context.LOCATION_SERVICE);
-            if (manager != null && !LocationManagerCompat.isLocationEnabled(manager)) {
-                showError(R.string.link_location_off);
-                return;
-            }
-        }
-        ScrambleLink.get().disconnect();
-        searching = true;
-        devices.clear();
-        // The paired devices can be connected even if they aren't visible
-        for (BluetoothDevice device : adapter.getBondedDevices()) addDevice(device, null);
-        adapter.cancelDiscovery();
-        adapter.startDiscovery();
-        update();
-    }
-
-    private void stopSearching() {
-        if (!searching) return;
-        searching = false;
-        BluetoothAdapter.getDefaultAdapter().cancelDiscovery();
-    }
-
-    private void addDevice(BluetoothDevice device, @Nullable String name) {
-        BluetoothClass type = device.getBluetoothClass();
-        if (type != null) {
-            // Tablets can be any of them. Hide headphones, watches, TVs...
-            int major = type.getMajorDeviceClass();
-            if (major != BluetoothClass.Device.Major.PHONE
-                    && major != BluetoothClass.Device.Major.COMPUTER
-                    && major != BluetoothClass.Device.Major.UNCATEGORIZED) return;
-        }
-        if (name == null) name = device.getName();
-        // The name may arrive later
-        if (name != null) devices.put(device.getAddress(), name);
-    }
-
-    private void showError(int text) {
-        error.setText(text);
-        error.setVisibility(View.VISIBLE);
     }
 
     private void update() {
         if (message == null || !isAdded()) return;
         ScrambleLink link = ScrambleLink.get();
-        ScrambleLink.Status status = link.getStatus();
+        OnlineClient client = link.getClient();
+        ScrambleSession.State state = link.getState();
 
-        if (status == ScrambleLink.Status.CONNECTED && !connectedBefore) {
+        if (state != null && !connectedBefore) {
             // The timer shows it
             if (isResumed()) dismiss();
             else dismissAllowingStateLoss();
             return;
         }
 
-        boolean discovering = false;
-        switch (status) {
-            case CONNECTED:
-                ScrambleSession.State state = link.getState();
-                if (state != null) message.setText(getString(R.string.link_connected_message, state.peerName));
-                break;
-            case LISTENING:
-                message.setText(getString(R.string.link_waiting_message, ScrambleLink.getMyName()));
-                break;
-            case CONNECTING:
-                message.setText(R.string.link_connecting);
-                break;
-            default:
-                if (searching) {
-                    discovering = BluetoothAdapter.getDefaultAdapter().isDiscovering();
-                    message.setText(devices.isEmpty() && !discovering
-                            ? R.string.link_nothing_found : R.string.link_search_message);
-                } else {
-                    message.setText(R.string.link_intro);
-                }
-                if (link.hasConnectionFailed()) showError(R.string.link_failed);
+        name.setVisibility(client == null ? View.VISIBLE : View.GONE);
+        progress.setVisibility(View.GONE);
+        actionButton.setVisibility(View.VISIBLE);
+        friendList.removeAllViews();
+        closeButton.setText(R.string.action_close);
+        closeButton.setOnClickListener(v -> dismiss());
+
+        if (client == null) {
+            message.setText(R.string.online_choose_name);
+            actionButton.setText(R.string.online_button_enter);
+            actionButton.setOnClickListener(v -> link.setMyName(name.getText().toString()));
+        } else if (state != null) {
+            message.setText(getString(R.string.link_connected_message, state.peerName));
+            actionButton.setText(R.string.link_button_disconnect);
+            actionButton.setOnClickListener(v -> {
+                link.disconnect();
+                dismiss();
+            });
+        } else if (client.isOutdated()) {
+            message.setText(R.string.online_outdated);
+            actionButton.setVisibility(View.GONE);
+        } else if (client.getStatus() != OnlineClient.Status.ONLINE) {
+            message.setText(client.isFailing() ? R.string.online_failing : R.string.online_connecting);
+            progress.setVisibility(View.VISIBLE);
+            actionButton.setVisibility(View.GONE);
+        } else if (client.getCalling() != null) {
+            message.setText(getString(R.string.online_calling, client.getCalling().name));
+            progress.setVisibility(View.VISIBLE);
+            actionButton.setVisibility(View.GONE);
+            closeButton.setText(R.string.action_cancel);
+            closeButton.setOnClickListener(v -> client.cancelCall());
+        } else {
+            message.setText(client.getFriends().isEmpty()
+                    ? R.string.online_no_friends : R.string.online_friends);
+            for (OnlineClient.Friend friend : client.getFriends()) addFriend(client, friend);
+            actionButton.setText(R.string.online_button_invite);
+            actionButton.setOnClickListener(v -> invite());
         }
+    }
 
-        boolean idle = status == ScrambleLink.Status.IDLE;
-        progress.setVisibility(discovering || status == ScrambleLink.Status.LISTENING
-                || status == ScrambleLink.Status.CONNECTING ? View.VISIBLE : View.GONE);
-        waitButton.setVisibility(idle && !searching ? View.VISIBLE : View.GONE);
-        searchButton.setVisibility(idle && !discovering ? View.VISIBLE : View.GONE);
-        searchButton.setText(searching ? R.string.link_button_search_again : R.string.link_button_search);
-        closeButton.setText(status == ScrambleLink.Status.CONNECTED
-                ? R.string.link_button_disconnect : R.string.action_cancel);
+    private void addFriend(OnlineClient client, OnlineClient.Friend friend) {
+        View item = getLayoutInflater().inflate(R.layout.item_link_friend, friendList, false);
+        ((TextView) item.findViewById(R.id.friend_name)).setText(friend.name);
+        ((TextView) item.findViewById(R.id.friend_status)).setText(!friend.online
+                ? R.string.online_status_offline : friend.busy
+                ? R.string.online_status_busy : R.string.online_status_online);
+        item.findViewById(R.id.friend_dot).getBackground().mutate().setTint(ContextCompat.getColor(
+                requireContext(), !friend.online ? R.color.online_dot_offline
+                        : friend.busy ? R.color.online_dot_busy : R.color.online_dot));
+        item.findViewById(R.id.friend_remove).setOnClickListener(v ->
+                ThemeUtils.roundAndShowDialog(requireContext(), new MaterialDialog.Builder(requireContext())
+                        .content(R.string.online_remove, friend.name)
+                        .positiveText(R.string.action_remove)
+                        .negativeText(R.string.action_cancel)
+                        .onPositive((dialog, which) -> client.unfriend(friend.id))
+                        .build()));
+        if (friend.online && !friend.busy) {
+            item.setOnClickListener(v -> client.call(friend));
+        } else {
+            item.findViewById(R.id.friend_text).setAlpha(.55f);
+        }
+        friendList.addView(item);
+    }
 
-        deviceList.removeAllViews();
-        if (idle && searching) {
-            List<Map.Entry<String, String>> entries = new ArrayList<>(devices.entrySet());
-            for (Map.Entry<String, String> entry : entries) {
-                TextView item = (TextView) getLayoutInflater()
-                        .inflate(R.layout.item_link_device, deviceList, false);
-                item.setText(entry.getValue());
-                item.setOnClickListener(v -> {
-                    error.setVisibility(View.GONE);
-                    BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-                    adapter.cancelDiscovery();
-                    ScrambleLink.get().connect(adapter.getRemoteDevice(entry.getKey()));
-                });
-                deviceList.addView(item);
+    private void invite() {
+        if (inviting) return;
+        inviting = true;
+        ScrambleLink.get().requestInvite(url -> {
+            inviting = false;
+            if (!isAdded()) return;
+            if (url == null) {
+                message.setText(R.string.online_invite_failed);
+                return;
             }
-        }
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, getString(R.string.online_invite_text, url)), null));
+        });
     }
 }

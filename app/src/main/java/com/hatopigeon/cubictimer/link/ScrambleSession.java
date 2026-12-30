@@ -20,7 +20,7 @@ import static com.hatopigeon.cubictimer.utils.PuzzleUtils.TIME_UNKNOWN;
 
 /**
  * Keeps the scramble of two connected devices identical. It only needs a pair of streams, so it
- * knows nothing about Bluetooth (or Android).
+ * knows nothing about the connection (or Android).
  * <p>
  * The scrambles are organised in numbered <i>rounds</i>. One of the devices is the host: it is the
  * only one that generates scrambles and decides when a new round starts, so both devices can never

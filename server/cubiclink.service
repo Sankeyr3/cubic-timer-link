@@ -1,0 +1,23 @@
+[Unit]
+Description=Cubic Timer Link, online mode
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -u /opt/cubiclink/cubiclink.py
+Environment=CUBICLINK_PORT=8870
+Environment=CUBICLINK_DATA=/var/lib/cubiclink/cubiclink.json
+# Its own user, that can only write in /var/lib/cubiclink
+DynamicUser=yes
+StateDirectory=cubiclink
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+# It can never take resources from the other services
+MemoryMax=150M
+CPUQuota=25%
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,14 +1,15 @@
 # Cubic Timer Link
 
-Modified version of [Cubic Timer](https://github.com/hato-ya/CubicTimer) 3.9.0 that connects two phones by Bluetooth so both always get the same scramble.
+Modified version of [Cubic Timer](https://github.com/hato-ya/CubicTimer) 3.9.0 with an online mode: two friends get the same scrambles and compare their times.
 
-- Tap the icon with two phones. On one phone choose "Wait" and on the other one "Search".
-- While they are connected the scramble box shows the name of the other phone and the number of the scramble, which has to be the same on both.
-- When you finish, the scramble is hidden until the other one finishes too.
-- The next scramble appears when both have finished (or when anyone taps the new scramble button). The puzzle is also shared.
-- When both have finished, the time of the other phone is shown below yours, with who has won and by how much. Every five scrambles it also shows the Ao5 of the other phone above yours.
+- Tap the icon with two people and choose your name (you can change it in the settings). A green dot means that a friend is online, that is, that they have the app open.
+- Add a friend by sending them a link. It works once and lasts a week.
+- Tap a friend who is online. When they accept, you both have the same scramble and puzzle.
+- When you finish, the scramble is hidden until the other one finishes too. The next one appears when both have finished (or when anyone taps the new scramble button).
+- When both have finished, the time of your friend is shown below yours, with who has won and by how much. Every five scrambles it also shows their Ao5 above yours.
+- If the connection is lost or someone leaves the app, the session waits for two minutes.
 
-The code is in `link/` (`ScrambleSession` has the protocol and `ScrambleLink` the Bluetooth connection).
+The code is in `link/` (`ScrambleSession` shares the scrambles, `ReliablePipe` and `OnlineClient` are the connection, and `ScrambleLink` joins them with the app). The server is in [`server/`](server/README.md).
 
 ----
 

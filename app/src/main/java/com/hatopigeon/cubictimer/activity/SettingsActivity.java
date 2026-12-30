@@ -41,6 +41,7 @@ import com.afollestad.materialdialogs.MaterialDialog;
 import com.hatopigeon.cubicify.R;
 import com.hatopigeon.cubictimer.fragment.dialog.CrossHintFaceSelectDialog;
 import com.hatopigeon.cubictimer.fragment.dialog.LocaleSelectDialog;
+import com.hatopigeon.cubictimer.link.ScrambleLink;
 import com.hatopigeon.cubictimer.utils.InsetsUtils;
 import com.hatopigeon.cubictimer.utils.LocaleUtils;
 import com.hatopigeon.cubictimer.utils.Prefs;
@@ -151,7 +152,12 @@ public class SettingsActivity extends AppCompatActivity {
                         R.string.pk_timer_animation_duration,
                         R.string.pk_bg_image_portrait,
                         R.string.pk_bg_image_landscape,
-                        R.string.pk_bg_image_opacity)) {
+                        R.string.pk_bg_image_opacity,
+                        R.string.pk_online_name)) {
+
+                    case R.string.pk_online_name:
+                        createOnlineNameDialog();
+                        break;
 
                     case R.string.pk_inspection_time:
                         createNumberDialog(R.string.inspection_time, R.string.pk_inspection_time);
@@ -337,7 +343,8 @@ public class SettingsActivity extends AppCompatActivity {
                     R.string.pk_timer_animation_duration,
                     R.string.pk_bg_image_portrait,
                     R.string.pk_bg_image_landscape,
-                    R.string.pk_bg_image_opacity};
+                    R.string.pk_bg_image_opacity,
+                    R.string.pk_online_name};
 
             for (int prefId : listenerPrefIds) {
                 Preference p = findPreference(getString(prefId));
@@ -381,6 +388,7 @@ public class SettingsActivity extends AppCompatActivity {
             // Set the Inspection Alert preference summary to display the correct information
             // about time elapsed depending on user's current inspection duration
             updateInspectionAlertText();
+            updateOnlineNameText();
             updatePhaseNumText();
         }
 
@@ -392,6 +400,26 @@ public class SettingsActivity extends AppCompatActivity {
                     inspectionPreference.setSummary(getString(R.string.pref_inspection_alert_summary,
                             inspectionDuration == 15 ? 8 : (int) (inspectionDuration * 0.5f),
                             inspectionDuration == 15 ? 12 : (int) (inspectionDuration * 0.8f)));
+        }
+
+        private void updateOnlineNameText() {
+            Preference p = findPreference(getString(R.string.pk_online_name));
+            String name = ScrambleLink.getMyName();
+            if (p != null) p.setSummary(name.isEmpty() ? getString(R.string.online_name_empty) : name);
+        }
+
+        private void createOnlineNameDialog() {
+            ThemeUtils.roundAndShowDialog(mContext, new MaterialDialog.Builder(mContext)
+                    .title(R.string.online_name_title)
+                    .inputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+                    .inputRange(1, ScrambleLink.MAX_NAME)
+                    .input(getString(R.string.online_name), ScrambleLink.getMyName(), false, (dialog, input) -> {
+                        ScrambleLink.get().setMyName(input.toString());
+                        updateOnlineNameText();
+                    })
+                    .positiveText(R.string.action_ok)
+                    .negativeText(R.string.action_cancel)
+                    .build());
         }
 
         private void updatePhaseNumText() {

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="56dp"
+    android:orientation="horizontal"
+    android:paddingLeft="8dp">
+
+    <View
+        android:id="@+id/friend_dot"
+        android:layout_width="10dp"
+        android:layout_height="10dp"
+        android:background="@drawable/online_dot" />
+
+    <LinearLayout
+        android:id="@+id/friend_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="14dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/friend_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:textColor="#DE000000"
+            android:textSize="16sp"
+            tools:text="Manuel" />
+
+        <TextView
+            android:id="@+id/friend_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#8A000000"
+            android:textSize="12sp"
+            tools:text="@string/online_status_online" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/friend_remove"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="?selectableItemBackgroundBorderless"
+        android:clickable="true"
+        android:contentDescription="@string/action_remove"
+        android:focusable="true"
+        android:padding="12dp"
+        app:srcCompat="@drawable/ic_clear_black_24dp"
+        app:tint="#61000000" />
+</LinearLayout>

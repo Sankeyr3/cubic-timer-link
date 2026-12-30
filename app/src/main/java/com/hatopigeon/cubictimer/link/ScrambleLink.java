@@ -1,18 +1,16 @@
 package com.hatopigeon.cubictimer.link;
 
-import android.annotation.SuppressLint;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothServerSocket;
-import android.bluetooth.BluetoothSocket;
-import android.os.Build;
+import android.app.Activity;
+import android.app.Application;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.hatopigeon.cubicify.BuildConfig;
 import com.hatopigeon.cubicify.R;
 import com.hatopigeon.cubictimer.CubicTimer;
 import com.hatopigeon.cubictimer.utils.Prefs;
@@ -20,39 +18,49 @@ import com.hatopigeon.cubictimer.utils.PuzzleUtils;
 import com.hatopigeon.cubictimer.utils.ScrambleGenerator;
 
 import java.io.Closeable;
-import java.io.IOException;
-import java.util.UUID;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.security.SecureRandom;
 
 import static com.hatopigeon.cubictimer.utils.TTIntent.ACTION_LINK_CHANGED;
 import static com.hatopigeon.cubictimer.utils.TTIntent.CATEGORY_UI_INTERACTIONS;
 import static com.hatopigeon.cubictimer.utils.TTIntent.broadcast;
 
 /**
- * The Bluetooth connection with another device that is running this app, to share the scrambles.
- * There is only one and it doesn't depend on any activity, so it survives screen changes.
+ * The online mode: the friends that have the app open and the session with one of them, to share the
+ * scrambles. There is only one and it doesn't depend on any activity, so it survives screen changes.
  * <p>
  * All the methods must be called from the main thread. Every change is notified with
- * {@code ACTION_LINK_CHANGED}. The callers are responsible for having the Bluetooth permissions.
+ * {@code ACTION_LINK_CHANGED}.
  */
-@SuppressLint("MissingPermission")
 public final class ScrambleLink {
-    private static final String TAG = ScrambleLink.class.getSimpleName();
-    private static final String SERVICE_NAME = "CubicTimerLink";
-    private static final UUID SERVICE_UUID = UUID.fromString("6c1f7a52-6a0e-4d0c-9a5b-3f0c5e1d7b42");
+    public static final int MAX_NAME = 20;
+    // Changing from one activity to another is not leaving the app
+    private static final long LEAVE_MILLIS = 2000;
 
-    public enum Status {IDLE, LISTENING, CONNECTING, CONNECTED}
+    /** Receives the link of an invitation, or null if it was not possible to create it. */
+    public interface InviteListener {
+        void onInvite(@Nullable String url);
+    }
 
     private static final ScrambleLink INSTANCE = new ScrambleLink();
 
     private final Handler mainThread = new Handler(Looper.getMainLooper());
 
-    private Status status = Status.IDLE;
-    private boolean connectionFailed;
-    private ScrambleSession session;
-    // What has to be closed to stop listening or connecting
-    private Closeable pending;
-    // Changes with every attempt, to ignore the results of the cancelled ones
-    private int attempt;
+    // Null until the user has chosen a name. Nothing is sent before that.
+    @Nullable private OnlineClient client;
+    private int startedActivities;
+    private boolean foreground;
+    @Nullable private String pendingInvite;
+    @Nullable private InviteListener inviteListener;
+
+    @Nullable private ScrambleSession session;
+    private boolean connected;
+    // Changes with every session, to ignore the events of the old ones
+    private int sessionId;
+
+    private final Runnable leaveRunnable = () -> setForeground(false);
 
     private ScrambleLink() {
     }
@@ -61,193 +69,245 @@ public final class ScrambleLink {
         return INSTANCE;
     }
 
-    public Status getStatus() {
-        return status;
+    /** The user is online while any activity of the app is visible. */
+    public void init(Application application) {
+        application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityStarted(@NonNull Activity activity) {
+                mainThread.removeCallbacks(leaveRunnable);
+                if (startedActivities++ == 0) setForeground(true);
+            }
+
+            @Override
+            public void onActivityStopped(@NonNull Activity activity) {
+                if (--startedActivities == 0) mainThread.postDelayed(leaveRunnable, LEAVE_MILLIS);
+            }
+
+            @Override
+            public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle state) {
+            }
+
+            @Override
+            public void onActivityResumed(@NonNull Activity activity) {
+            }
+
+            @Override
+            public void onActivityPaused(@NonNull Activity activity) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle state) {
+            }
+
+            @Override
+            public void onActivityDestroyed(@NonNull Activity activity) {
+            }
+        });
+        createClient();
     }
 
-    /** @return true if the last call to {@link #connect} has failed */
-    public boolean hasConnectionFailed() {
-        return connectionFailed;
+    private void setForeground(boolean isForeground) {
+        if (foreground == isForeground) return;
+        foreground = isForeground;
+        if (client != null) client.setForeground(foreground);
     }
 
-    /** @return the shared state, or null if there is no other device connected */
+    private void createClient() {
+        String name = getMyName();
+        if (client != null || name.isEmpty()) return;
+        String key = Prefs.getString(R.string.pk_online_key, "");
+        if (key.isEmpty()) {
+            key = new BigInteger(200, new SecureRandom()).setBit(200).toString(36);
+            Prefs.edit().putString(R.string.pk_online_key, key).apply();
+        }
+        client = new OnlineClient(BuildConfig.LINK_SERVER, key, name, new OnlineClient.Loop() {
+            @Override
+            public void post(Runnable r) {
+                mainThread.post(r);
+            }
+
+            @Override
+            public void postDelayed(Runnable r, long millis) {
+                mainThread.postDelayed(r, millis);
+            }
+        }, new ClientListener());
+        if (pendingInvite != null) client.acceptInvite(pendingInvite);
+        pendingInvite = null;
+        if (foreground) client.setForeground(true);
+    }
+
+    /** @return the name that the friends see, or an empty string if it has not been chosen yet */
+    public static String getMyName() {
+        return Prefs.getString(R.string.pk_online_name, "");
+    }
+
+    /** The first time it also starts the online mode. */
+    public void setMyName(String name) {
+        String clean = name.replaceAll("\\p{Cntrl}", " ").trim();
+        if (clean.isEmpty() || clean.equals(getMyName())) return;
+        Prefs.edit().putString(R.string.pk_online_name, clean).apply();
+        if (client != null) client.setName(clean);
+        else createClient();
+        changed();
+    }
+
+    /** @return the connection with the server, or null if the user has not chosen a name yet */
+    @Nullable
+    public OnlineClient getClient() {
+        return client;
+    }
+
+    /** Accepts an invitation as soon as it is possible. */
+    public void acceptInvite(String code) {
+        if (client != null) client.acceptInvite(code);
+        else pendingInvite = code;
+    }
+
+    public void requestInvite(InviteListener listener) {
+        inviteListener = listener;
+        if (client != null) client.requestInvite();
+    }
+
+    /** @return the shared state, or null if there is no friend connected */
     @Nullable
     public ScrambleSession.State getState() {
-        return status == Status.CONNECTED ? session.getState() : null;
+        return connected && session != null ? session.getState() : null;
     }
 
-    public static String getMyName() {
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        String name = adapter == null ? null : adapter.getName();
-        return name == null || name.isEmpty() ? Build.MODEL : name;
-    }
-
-    /** Waits until another device connects to this one. */
-    public void listen() {
-        disconnect();
-        final int id = attempt;
-        final BluetoothServerSocket server;
-        try {
-            // "Insecure" means that the devices don't have to be paired
-            server = BluetoothAdapter.getDefaultAdapter()
-                    .listenUsingInsecureRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID);
-        } catch (IOException | RuntimeException e) {
-            Log.e(TAG, "Can not listen", e);
-            connectionFailed = true;
-            changed();
-            return;
-        }
-        pending = server;
-        status = Status.LISTENING;
-        changed();
-
-        new Thread(() -> {
-            BluetoothSocket socket = null;
-            try {
-                socket = server.accept();
-            } catch (IOException e) {
-                Log.d(TAG, "Stopped listening: " + e.getMessage());
-            }
-            closeQuietly(server);
-            onAttemptFinished(id, socket, true);
-        }, "ScrambleLink listen").start();
-    }
-
-    /** Connects to a device that is waiting. */
-    public void connect(BluetoothDevice device) {
-        disconnect();
-        final int id = attempt;
-        status = Status.CONNECTING;
-        changed();
-
-        new Thread(() -> {
-            BluetoothSocket connected = null;
-            // It is common that the first attempt fails just after looking for devices
-            for (int i = 0; i < 2 && connected == null; i++) {
-                BluetoothSocket socket = null;
-                try {
-                    BluetoothAdapter.getDefaultAdapter().cancelDiscovery();
-                    if (i > 0) Thread.sleep(700);
-                    socket = device.createInsecureRfcommSocketToServiceRecord(SERVICE_UUID);
-                    final BluetoothSocket current = socket;
-                    mainThread.post(() -> {
-                        if (id == attempt) pending = current;
-                        else closeQuietly(current);
-                    });
-                    socket.connect();
-                    connected = socket;
-                } catch (IOException | InterruptedException | RuntimeException e) {
-                    Log.d(TAG, "Can not connect: " + e.getMessage());
-                    closeQuietly(socket);
-                }
-            }
-            onAttemptFinished(id, connected, false);
-        }, "ScrambleLink connect").start();
-    }
-
-    /** Disconnects from the other device, or stops trying to connect. */
+    /** Leaves the session with the friend. */
     public void disconnect() {
-        attempt++;
-        connectionFailed = false;
-        // Closing can block for a while
-        final Closeable toClose = pending;
-        pending = null;
-        if (toClose != null) new Thread(() -> closeQuietly(toClose)).start();
         ScrambleSession old = session;
+        if (old == null) return;
         session = null;
-        boolean changed = status != Status.IDLE;
-        status = Status.IDLE;
-        if (old != null) old.close();
-        if (changed) changed();
+        connected = false;
+        sessionId++;
+        old.close();
+        changed();
     }
 
-    private void onAttemptFinished(int id, @Nullable BluetoothSocket socket, boolean host) {
-        mainThread.post(() -> {
-            if (id != attempt) {
-                closeQuietly(socket);
+    private class ClientListener implements OnlineClient.Listener {
+        @Override
+        public void onChanged() {
+            changed();
+        }
+
+        @Override
+        public void onInvite(@Nullable String url) {
+            InviteListener listener = inviteListener;
+            inviteListener = null;
+            if (listener != null) listener.onInvite(url);
+        }
+
+        @Override
+        public void onAccepted(@Nullable String error, @Nullable String name) {
+            if (error == null) {
+                toast(getString(R.string.online_new_friend, name));
                 return;
             }
-            pending = null;
-            if (socket != null) {
-                try {
-                    startSession(id, socket, host);
-                    return;
-                } catch (IOException e) {
-                    Log.e(TAG, "Can not start the session", e);
-                    closeQuietly(socket);
-                }
+            switch (error) {
+                case "already":
+                    toast(getString(R.string.online_already_friends, name));
+                    break;
+                case "own":
+                    toast(getString(R.string.online_own_invite));
+                    break;
+                case "full":
+                    toast(getString(R.string.online_full));
+                    break;
+                default:
+                    toast(getString(R.string.online_invalid_invite));
             }
-            status = Status.IDLE;
-            connectionFailed = true;
-            changed();
-        });
+        }
+
+        @Override
+        public void onAdded(String name) {
+            toast(getString(R.string.online_new_friend, name));
+        }
+
+        @Override
+        public void onRefused(String name, String reason) {
+            switch (reason) {
+                case "no":
+                    toast(getString(R.string.online_refused, name));
+                    break;
+                case "busy":
+                    toast(getString(R.string.online_refused_busy, name));
+                    break;
+                case "offline":
+                    toast(getString(R.string.online_refused_offline, name));
+                    break;
+                default:
+                    toast(getString(R.string.online_no_answer, name));
+            }
+        }
+
+        @Override
+        public void onStart(boolean host, InputStream in, OutputStream out, Closeable connection) {
+            startSession(host, in, out, connection);
+        }
     }
 
-    private void startSession(int id, BluetoothSocket socket, boolean host) throws IOException {
+    private void startSession(boolean host, InputStream in, OutputStream out, Closeable connection) {
+        disconnect();
+        final int id = ++sessionId;
         ScrambleSession.Listener listener = new ScrambleSession.Listener() {
             @Override
             public void onChanged() {
                 mainThread.post(() -> {
-                    if (id == attempt) onSessionChanged();
+                    if (id == sessionId) onSessionChanged();
                 });
             }
 
             @Override
             public void onClosed(ScrambleSession.CloseReason reason) {
                 mainThread.post(() -> {
-                    if (id == attempt) onSessionClosed(reason);
+                    if (id == sessionId) onSessionClosed(reason);
                 });
             }
         };
         if (host) {
-            // The other device follows this one
+            // The friend follows this device
             session = ScrambleSession.host(getMyName(),
                     Prefs.getString(R.string.pk_last_used_puzzle, PuzzleUtils.TYPE_333),
                     Prefs.getInt(R.string.pk_last_used_mbld_num, 5),
                     Prefs.getString(R.string.pk_last_used_scramble, ""),
-                    socket.getInputStream(), socket.getOutputStream(), socket,
+                    in, out, connection,
                     (puzzle, mbldNum) -> new ScrambleGenerator(puzzle).generateScramble(mbldNum),
                     listener);
         } else {
-            session = ScrambleSession.guest(getMyName(), socket.getInputStream(),
-                    socket.getOutputStream(), socket, listener);
+            session = ScrambleSession.guest(getMyName(), in, out, connection, listener);
         }
-        status = Status.CONNECTING;
         session.start();
-        changed();
     }
 
     private void onSessionChanged() {
-        ScrambleSession.State state = session.getState();
+        ScrambleSession.State state = session == null ? null : session.getState();
         if (state == null) return;
-        if (status != Status.CONNECTED) {
-            status = Status.CONNECTED;
-            toast(CubicTimer.getAppContext().getString(R.string.link_connected, state.peerName));
+        if (!connected) {
+            connected = true;
+            toast(getString(R.string.link_connected, state.peerName));
         }
         changed();
     }
 
     private void onSessionClosed(ScrambleSession.CloseReason reason) {
-        connectionFailed = status != Status.CONNECTED;
         session = null;
-        status = Status.IDLE;
-        attempt++;
-        int message;
+        connected = false;
+        sessionId++;
         switch (reason) {
             case INCOMPATIBLE:
-                message = R.string.link_incompatible;
+                toast(getString(R.string.link_incompatible));
                 break;
             case PEER:
-                message = R.string.link_closed_by_peer;
+                toast(getString(R.string.link_closed_by_peer));
                 break;
             default:
-                message = R.string.link_lost;
+                toast(getString(R.string.link_lost));
         }
-        toast(CubicTimer.getAppContext().getString(message));
         changed();
     }
 
-    // Shared actions. They do nothing if there is no other device connected.
+    // Shared actions. They do nothing if there is no friend connected.
 
     /** @see ScrambleSession#markDone */
     public boolean markDone(int round, long time) {
@@ -278,14 +338,11 @@ public final class ScrambleLink {
         broadcast(CATEGORY_UI_INTERACTIONS, ACTION_LINK_CHANGED);
     }
 
-    private static void toast(String text) {
-        Toast.makeText(CubicTimer.getAppContext(), text, Toast.LENGTH_LONG).show();
+    private static String getString(int id, Object... args) {
+        return CubicTimer.getAppContext().getString(id, args);
     }
 
-    private static void closeQuietly(@Nullable Closeable c) {
-        try {
-            if (c != null) c.close();
-        } catch (IOException ignored) {
-        }
+    private static void toast(String text) {
+        Toast.makeText(CubicTimer.getAppContext(), text, Toast.LENGTH_LONG).show();
     }
 }

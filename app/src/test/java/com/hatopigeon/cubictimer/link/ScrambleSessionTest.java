@@ -18,7 +18,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-/** Connects two sessions with a local socket, which behaves like a Bluetooth one. */
+/** Connects two sessions with a local socket, which behaves like the real connection. */
 public class ScrambleSessionTest {
     private static class Side implements ScrambleSession.Listener {
         ScrambleSession session;

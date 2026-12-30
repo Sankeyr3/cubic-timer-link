@@ -43,4 +43,10 @@
     <color name="link_result_lost">#FF6B60</color>
     <color name="link_result_tie">#FFFFFF</color>
 
+
+    <!-- Online mode -->
+    <color name="online_dot">#00C853</color>
+    <color name="online_dot_busy">#FF9100</color>
+    <color name="online_dot_offline">#BDBDBD</color>
+
 </resources>
