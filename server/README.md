@@ -31,4 +31,15 @@ server {
 }
 ```
 
-Then compile the app with that domain: `./gradlew assembleRelease -PlinkHost=cubes.example.com`. If you sign it with another key, set the SHA-256 of its certificate in `CUBICLINK_CERT` so that Android opens the invitations directly with the app.
+With a Cloudflare Tunnel (no open ports, the domain has to be in Cloudflare), this is the configuration of `cloudflared`:
+
+```
+tunnel: <UUID>
+credentials-file: /etc/cloudflared-cubiclink/<UUID>.json
+ingress:
+  - hostname: cubes.example.com
+    service: http://127.0.0.1:8870
+  - service: http_status:404
+```
+
+The releases use `cubic.speris.me`, which is the default. For your own server, compile the app with your domain: `./gradlew assembleRelease -PlinkHost=cubes.example.com`. If you sign it with another key, set the SHA-256 of its certificate in `CUBICLINK_CERT` so that Android opens the invitations directly with the app.

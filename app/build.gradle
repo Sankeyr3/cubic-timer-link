@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
 // Where server/cubiclink.py is running: ./gradlew assembleRelease -PlinkHost=example.com
-def linkHost = project.findProperty('linkHost') ?: 'localhost'
+def linkHost = project.findProperty('linkHost') ?: 'cubic.speris.me'
 
 android {
     signingConfigs {
