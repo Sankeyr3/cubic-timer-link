@@ -29,7 +29,7 @@
             android:paddingRight="8dp"
             android:textColor="#DE000000"
             android:textSize="15sp"
-            tools:text="@string/online_friends" />
+            tools:text="@string/online_connecting" />
 
         <EditText
             android:id="@+id/name"

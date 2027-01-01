@@ -112,6 +112,7 @@ public class ScrambleLinkDialog extends DialogFragment {
             return;
         }
 
+        message.setText(null);
         name.setVisibility(client == null ? View.VISIBLE : View.GONE);
         progress.setVisibility(View.GONE);
         actionButton.setVisibility(View.VISIBLE);
@@ -120,11 +121,10 @@ public class ScrambleLinkDialog extends DialogFragment {
         closeButton.setOnClickListener(v -> dismiss());
 
         if (client == null) {
-            message.setText(R.string.online_choose_name);
             actionButton.setText(R.string.online_button_enter);
             actionButton.setOnClickListener(v -> link.setMyName(name.getText().toString()));
         } else if (state != null) {
-            message.setText(getString(R.string.link_connected_message, state.peerName));
+            message.setText(getString(R.string.link_connected, state.peerName));
             actionButton.setText(R.string.link_button_disconnect);
             actionButton.setOnClickListener(v -> {
                 link.disconnect();
@@ -144,12 +144,11 @@ public class ScrambleLinkDialog extends DialogFragment {
             closeButton.setText(R.string.action_cancel);
             closeButton.setOnClickListener(v -> client.cancelCall());
         } else {
-            message.setText(client.getFriends().isEmpty()
-                    ? R.string.online_no_friends : R.string.online_friends);
             for (OnlineClient.Friend friend : client.getFriends()) addFriend(client, friend);
             actionButton.setText(R.string.online_button_invite);
             actionButton.setOnClickListener(v -> invite());
         }
+        message.setVisibility(message.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     private void addFriend(OnlineClient client, OnlineClient.Friend friend) {
@@ -184,6 +183,7 @@ public class ScrambleLinkDialog extends DialogFragment {
             if (!isAdded()) return;
             if (url == null) {
                 message.setText(R.string.online_invite_failed);
+                message.setVisibility(View.VISIBLE);
                 return;
             }
             startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
