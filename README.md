@@ -8,6 +8,7 @@ Modified version of [Cubic Timer](https://github.com/hato-ya/CubicTimer) 3.9.0 w
 - When you finish, the scramble is hidden until the other one finishes too. The next one appears when both have finished (or when anyone taps the new scramble button).
 - When both have finished, the time of your friend is shown below yours, with who has won and by how much. Every five scrambles it also shows their Ao5 above yours.
 - If the connection is lost or someone leaves the app, the session waits for two minutes.
+- When there is a new [release](https://github.com/Sankeyr3/cubic-timer-link/releases), the app offers to install it when you open it.
 
 The code is in `link/` (`ScrambleSession` shares the scrambles, `ReliablePipe` and `OnlineClient` are the connection, and `ScrambleLink` joins them with the app). The server is in [`server/`](server/README.md).
 

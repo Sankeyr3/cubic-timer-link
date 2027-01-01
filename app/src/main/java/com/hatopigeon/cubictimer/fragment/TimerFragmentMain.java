@@ -1042,6 +1042,10 @@ public class TimerFragmentMain extends BaseFragment implements DialogListenerMes
         callDialog = null;
     }
 
+    public boolean isTimerBusy() {
+        return isTimerBusy;
+    }
+
     public int getCurrentPage() {
         return viewPager.getCurrentItem();
     }

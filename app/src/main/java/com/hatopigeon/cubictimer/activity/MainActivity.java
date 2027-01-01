@@ -51,6 +51,7 @@ import com.hatopigeon.cubictimer.utils.Prefs;
 import com.hatopigeon.cubictimer.utils.PuzzleUtils;
 import com.hatopigeon.cubictimer.utils.StoreUtils;
 import com.hatopigeon.cubictimer.utils.ThemeUtils;
+import com.hatopigeon.cubictimer.utils.Updater;
 import com.mikepenz.materialdrawer.Drawer;
 import com.mikepenz.materialdrawer.DrawerBuilder;
 import com.mikepenz.materialdrawer.model.DividerDrawerItem;
@@ -234,7 +235,10 @@ public class MainActivity extends AppCompatActivity
         }
 
         handleDrawer(savedInstanceState);
-        if (savedInstanceState == null) handleInvite(getIntent());
+        if (savedInstanceState == null) {
+            handleInvite(getIntent());
+            Updater.check(this);
+        }
 
         // Close drawer on back pressed
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -265,6 +269,12 @@ public class MainActivity extends AppCompatActivity
         super.onPostResume();
         if (showOnlineDialog) ScrambleLinkDialog.show(fragmentManager);
         showOnlineDialog = false;
+    }
+
+    /** If there is a solve in progress. */
+    public boolean isTimerBusy() {
+        Fragment fragment = fragmentManager.findFragmentByTag("fragment_main");
+        return fragment instanceof TimerFragmentMain && ((TimerFragmentMain) fragment).isTimerBusy();
     }
 
     /** Accepts the invitation of a friend, if the app has been opened with one. */

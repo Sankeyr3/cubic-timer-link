@@ -441,4 +441,9 @@
     <string name="online_refused_busy">%1$s está con otra persona</string>
     <string name="online_refused_offline">%1$s ya no está online</string>
     <string name="online_no_answer">%1$s no ha contestado</string>
+    <string name="update_title">Nueva versión %1$s</string>
+    <string name="update_button">Actualizar</string>
+    <string name="update_later">Más tarde</string>
+    <string name="update_downloading">Descargando…</string>
+    <string name="update_failed">No se ha podido descargar la actualización</string>
 </resources>
